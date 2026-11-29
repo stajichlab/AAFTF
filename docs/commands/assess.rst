@@ -54,7 +54,7 @@ Telomere modes
     fallback for repeats broken by indels. The unit is reported as the G-rich strand in its
     minimum rotation (``TTAGGG`` is shown as ``AGGGTT``); a unit with equal G+T and C+A counts
     has no G-rich strand and is reported as the minimum rotation of both strands
-    (``TTAGGGTCAACA`` is shown as ``AACATTAGGGTC``, ``CT`` as ``AG``). A unit is called when it is at >= 2
+    (``TTAGGGTCAACA`` is shown as ``AACATTAGGGTC``, ``CT`` as ``AG``). A unit is a candidate when it is at >= 2
     ends and its rate at the ends is >= 5 times its rate in 300 random internal windows. This
     mode keeps contigs >= 8000 bp in memory.
 
@@ -73,18 +73,23 @@ Telomere modes
    * - ``motif``
      - At least one terminal tract of a listed motif.
    * - ``denovo``
-     - A de novo unit of >= 6 bp at >= 2 ends, or of 4-5 bp at >= 5 ends with >= 80% of them in
-       one orientation. The top unit is the one at the most ends; when that is a short unit, a
-       unit of >= 4 bp at >= 5 ends with >= 80% in one orientation replaces it.
+     - A de novo unit of >= 4 bp at >= 5 ends, with >= 80% of them in one orientation. The top
+       unit is the first candidate (most ends first) that passes this test; without one it is
+       the candidate at the most ends.
+   * - ``denovo_few_ends``
+     - Only a de novo unit of >= 4 bp at < 5 ends. Weak evidence: the orientation of so few ends
+       is not informative.
+   * - ``denovo_nonpolar``
+     - Only a de novo unit of >= 4 bp at >= 5 ends, < 80% of them in one orientation (or without
+       a defined orientation). Not the pattern of a telomere.
    * - ``short_unit_polar``
      - Only a de novo unit of <= 3 bp, at >= 5 ends, >= 80% of them in one orientation.
        Unresolved: a microsatellite or a real repeat.
    * - ``short_unit_nonpolar``
-     - Only a short de novo unit (<= 3 bp, or 4-5 bp that fails the test above), at >= 5 ends,
-       < 80% of them in one orientation. Likely
+     - Only a de novo unit of <= 3 bp, at >= 5 ends, < 80% of them in one orientation. Likely
        low-complexity sequence.
    * - ``short_unit_few_ends``
-     - Only a short de novo unit (<= 3 bp, or 4-5 bp), at < 5 ends or without a defined orientation (for example
+     - Only a de novo unit of <= 3 bp, at < 5 ends or without a defined orientation (for example
        ``AT``).
    * - ``strand_biased``
      - No unit, but >= 2 ends whose first 100 bp are >= 90% C+A or G+T (irregular repeats such as
@@ -99,10 +104,11 @@ The added report lines:
   **TELOMERE ENDS** (``ends with a terminal tract`` of ``ends searched``; for a ``motif`` call a
   tract of any listed motif counts), **TELO POLARITY** (share of those ends in the majority orientation, read from the
   edge inward; a telomere gives about 1.00), **TERMINAL T2T** (contigs with a terminal tract at
-  both ends). Only a ``motif`` or ``denovo`` call sets these. For the ``short_unit_*`` calls they
+  both ends). Only a ``motif`` or ``denovo`` call sets these. For the other calls they
   stay ``none`` / 0.
 * **DENOVO UNIT**, **DENOVO ENDS**, **DENOVO POLARITY**, **STRAND BIASED** -- the top de novo
-  unit (also for the ``short_unit_*`` calls and when a motif gave the call), its ends, its
+  unit (also for the ``denovo_few_ends``, ``denovo_nonpolar`` and ``short_unit_*`` calls and
+  when a motif gave the call), its ends, its
   polarity and the number of strand-biased ends. Printed when the de novo search ran.
 
 ``--telomere_tsv FILE`` writes one row per contig end with a tract: ``scaffold``, ``end``
@@ -116,7 +122,7 @@ the 3' end. Palindromic units have ``.`` (no orientation). A name ending in ``.g
 
    The search rules and thresholds are the ones used for the Fungi_BFD genome set. The
    false-positive rate of the ``legacy`` mode and the recall of each mode are not yet measured on
-   a curated set, so ``legacy`` stays the default. The short-unit thresholds (3 bp, 5 ends, 0.80)
+   a curated set, so ``legacy`` stays the default. The gate thresholds (3 bp, 5 ends, 0.80)
    are working values.
 
 Output is printed to stdout and, if ``-r/--report`` is given, also written to that file. The

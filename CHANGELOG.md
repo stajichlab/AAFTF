@@ -20,18 +20,20 @@ Add an entry under `[Unreleased]` with every pull request; the release workflow 
     (8) apart form one tract. The motif that covers the most bp is named (`TTAGGGTCAACA`, not the
     `TTAGGG` inside it).
   - `denovo` finds the terminal tandem repeat unit (period 4-40 bp) without a motif list and
-    calls it when it is at 2 or more ends and rare at internal positions. A unit of 3 bp or less
-    is never a `denovo` call, and a unit of 4 or 5 bp only at 5 or more ends with 80% or more of them
-    in one orientation: otherwise it is reported as `short_unit_polar`, `short_unit_nonpolar` or
-    `short_unit_few_ends`, and does not set `TELOMERE UNIT` or `TERMINAL T2T`.
+    calls it (`denovo`) when it is 4 bp or longer, rare at internal positions, and at 5 or more
+    ends with 80% or more of them in one orientation. A longer unit that fails this is
+    `denovo_few_ends` (fewer than 5 ends) or `denovo_nonpolar`; a unit of 3 bp or less is
+    `short_unit_polar`, `short_unit_nonpolar` or `short_unit_few_ends`. These five classes do not
+    set `TELOMERE UNIT` or `TERMINAL T2T`.
   - `auto` runs both; a motif tract gives the call.
   - `--telomere_tsv FILE` writes one row per contig end with a tract.
   - The code is in the new module `aaftf/telomere.py`, a port of the Fungi_BFD telomere scripts
     (`find_telomeres.py`, `denovo_telomere_repeats.py`, `summarize_telomeres.py` at
     Fungi_BFD commit `e13c0ff`). The call classes and thresholds (`SHORT_UNIT_MAX` 3, `POLARITY_MIN` 0.80,
     `POLARITY_MIN_ENDS` 5, tolerance 30, merge gap 8) are the same in both.
-    The gate for 4- and 5-bp units and the rule for the top unit are those of Fungi_BFD commit
-    `26e5ceb`. Two fixes are newer than `e13c0ff` and go to both (Fungi_BFD commit `a47aa5f`): a unit with equal G+T and C+A counts
+    The gate (polarity test for units of every length, classes `denovo_few_ends` and
+    `denovo_nonpolar`, rule for the top unit) is that of Fungi_BFD commit `bff89cb`. Two fixes
+    are newer than `e13c0ff` and go to both (Fungi_BFD commit `a47aa5f`): a unit with equal G+T and C+A counts
     (`CT`, `TTAGGGTCAACA`) gets one label for both strands, and the indel-tolerant fallback
     reports the unit in the strand that was read, so its ends count in the polarity.
 

@@ -12,6 +12,8 @@ import pytest
 from aaftf import assess
 from aaftf.telomere import (
     CALL_DENOVO,
+    CALL_DENOVO_FEW_ENDS,
+    CALL_DENOVO_NONPOLAR,
     CALL_MOTIF,
     CALL_NONE,
     CALL_SHORT_FEW_ENDS,
@@ -33,7 +35,7 @@ from aaftf.telomere import (
     compile_motifs,
     detect_tandem,
     find_motif_tracts,
-    is_short_unit,
+    is_supported_unit,
     polarity,
     primitive_unit,
     reverse_complement,
@@ -267,28 +269,31 @@ class TestClassifyCall:
     def test_motif_wins_over_short_unit(self):
         assert classify_call(1, "ATT", 8, 1.0) == CALL_MOTIF
 
-    @pytest.mark.parametrize("unit", ["AGGGTT", UNIT20])
-    def test_unit_of_6bp_or_more_is_denovo(self, unit):
-        assert classify_call(0, unit, 2, None) == CALL_DENOVO
-        assert classify_call(0, unit, 2, 0.5) == CALL_DENOVO
-
     # the cases of Fungi_BFD nextflow/tests/test_summarize_telomeres.py (same rule in both)
-    def test_is_short_unit_boundaries(self):
-        assert is_short_unit(3, 50, 1.0)  # <= 3 bp is always gated
-        assert is_short_unit(2, 50, 1.0)
-        assert not is_short_unit(4, 5, 0.80)  # 4 bp passes at 5 ends and polarity 0.80
-        assert is_short_unit(4, 4, 1.0)  # too few ends
-        assert is_short_unit(5, 8, 0.79)  # polarity below the minimum
-        assert is_short_unit(5, 8, None)  # polarity undefined
-        assert not is_short_unit(6, 2, 0.5)  # >= 6 bp is never gated
+    def test_is_supported_unit_boundaries(self):
+        assert not is_supported_unit(3, 50, 1.0)  # <= 3 bp never passes
+        assert not is_supported_unit(2, 50, 1.0)
+        assert is_supported_unit(4, 5, 0.80)  # 4 bp passes at 5 ends and polarity 0.80
+        assert not is_supported_unit(4, 4, 1.0)  # too few ends
+        assert not is_supported_unit(5, 8, 0.79)  # polarity below the minimum
+        assert not is_supported_unit(5, 8, None)  # polarity undefined
+        assert is_supported_unit(6, 5, 0.8)
+        assert not is_supported_unit(6, 2, 1.0)  # units of every length need 5 ends
+        assert not is_supported_unit(21, 12, 0.5)  # and the polarity
 
-    def test_units_of_4_and_5bp_need_the_polarity_test(self):
+    def test_units_of_4bp_or_more_need_5_ends_and_polarity(self):
         assert classify_call(0, "AGGT", 8, 1.0) == CALL_DENOVO
-        assert classify_call(0, "AGGT", 8, 0.5) == CALL_SHORT_NONPOLAR
-        assert classify_call(0, "AGGT", 3, 1.0) == CALL_SHORT_FEW_ENDS
-        assert classify_call(0, "AGGTT", 4, 1.0) == CALL_SHORT_FEW_ENDS
+        assert classify_call(0, "AGGT", 8, 0.5) == CALL_DENOVO_NONPOLAR
+        assert classify_call(0, "AGGT", 3, 1.0) == CALL_DENOVO_FEW_ENDS
+        assert classify_call(0, "AGGTT", 4, 1.0) == CALL_DENOVO_FEW_ENDS
         assert classify_call(0, "AGGTT", 5, 0.8) == CALL_DENOVO
-        assert classify_call(0, "AGGTT", 8, None) == CALL_SHORT_FEW_ENDS
+        assert classify_call(0, "AGGGTT", 2, 0.5) == CALL_DENOVO_FEW_ENDS
+        assert classify_call(0, "AGGGTT", 2, 1.0) == CALL_DENOVO_FEW_ENDS
+        assert classify_call(0, "AGGGTT", 4, 1.0) == CALL_DENOVO_FEW_ENDS
+        assert classify_call(0, "AGGGTT", 5, 0.79) == CALL_DENOVO_NONPOLAR
+        assert classify_call(0, "AGGGTT", 5, 0.8) == CALL_DENOVO
+        assert classify_call(0, "AATGTTGACCCTAATGTTGAC", 12, 0.5) == CALL_DENOVO_NONPOLAR
+        assert classify_call(0, "ACGT", 12, None) == CALL_DENOVO_NONPOLAR  # palindromic: no orientation
 
     @pytest.mark.parametrize("unit", ["AC", "ATT", "ATTATT", "ACAC"])
     def test_short_unit_gate(self, unit):
@@ -300,14 +305,16 @@ class TestClassifyCall:
         assert classify_call(0, unit, 4, 1.0) == CALL_SHORT_FEW_ENDS
         assert classify_call(0, unit, 8, None) == CALL_SHORT_FEW_ENDS
 
-    def test_gated_top_unit_is_replaced_only_by_a_polar_longer_unit(self):
+    def test_top_unit_is_the_first_supported_candidate(self):
         # candidates are (unit, ends, polarity), most ends first
         assert select_top_unit([("ATT", 30, 0.5), ("ACTGATGTTCTTTAGGGAGGT", 5, 1.0)]) == ("ACTGATGTTCTTTAGGGAGGT", 5, 1.0)
         assert select_top_unit([("ATT", 30, 0.52), ("AGGT", 8, 0.5)]) == ("ATT", 30, 0.52)
         assert select_top_unit([("ATT", 30, 0.5), ("AGGGTT", 4, 1.0)]) == ("ATT", 30, 0.5)  # too few ends
         assert select_top_unit([("ATT", 30, 0.5), ("AGGGTT", 6, 0.5)]) == ("ATT", 30, 0.5)  # not polar
         assert select_top_unit([("ATT", 30, 0.5), ("AGGGTT", 6, 0.5), ("AGGT", 5, 0.8)]) == ("AGGT", 5, 0.8)
-        assert select_top_unit([("AGGGTT", 2, 0.5), ("ACGGTTCA", 2, 1.0)]) == ("AGGGTT", 2, 0.5)  # first is not gated
+        assert select_top_unit([("AGGGTT", 6, 0.5), ("ATT", 5, 1.0), ("ACGGTTCA", 2, 1.0)]) == ("AGGGTT", 6, 0.5)
+        # a long non-polar unit at more ends does not hide a supported unit
+        assert select_top_unit([("AATGTTGACCCTAATGTTGAC", 12, 0.5), ("AGGGTT", 6, 1.0)]) == ("AGGGTT", 6, 1.0)
         assert select_top_unit([]) == ("", 0, None)
 
     def test_single_base_unit_is_never_a_call(self):
@@ -341,11 +348,21 @@ class TestScanModes:
         assert (r.call, r.unit, r.n_ends, r.t2t) == (CALL_MOTIF, "TTAGGGTCAACA", 2, 1)
 
     def test_unlisted_20bp_unit_only_in_denovo_mode(self):
-        seqs = genome_with_ends(UNIT20, 4, copies=10)
+        seqs = genome_with_ends(UNIT20, 6, copies=10)
         assert scan(seqs, "motif").call == CALL_NONE
         for mode in ("denovo", "auto"):
             r = scan(seqs, mode)
-            assert (r.call, r.unit, r.n_ends, r.polarity, r.t2t) == (CALL_DENOVO, canonical_unit(UNIT20), 4, 1.0, 2)
+            assert (r.call, r.unit, r.n_ends, r.polarity, r.t2t) == (CALL_DENOVO, canonical_unit(UNIT20), 6, 1.0, 3)
+
+    def test_unit_at_fewer_than_5_ends_is_denovo_few_ends(self):
+        r = scan(genome_with_ends(UNIT20, 4, copies=10), "auto")
+        assert (r.call, r.unit, r.n_ends, r.polarity, r.t2t) == (CALL_DENOVO_FEW_ENDS, "", 0, None, 0)
+        assert (r.denovo_unit, r.denovo_n_ends, r.denovo_polarity) == (canonical_unit(UNIT20), 4, 1.0)
+
+    def test_unit_in_both_orientations_is_denovo_nonpolar(self):
+        r = scan(genome_with_ends(UNIT20, 3, 3, copies=10), "auto")
+        assert (r.call, r.unit, r.n_ends, r.polarity, r.t2t) == (CALL_DENOVO_NONPOLAR, "", 0, None, 0)
+        assert (r.denovo_unit, r.denovo_n_ends, r.denovo_polarity) == (canonical_unit(UNIT20), 6, 0.5)
 
     def test_internal_repeat_not_called(self):
         seqs = [filler(3000, i) + UNIT20 * 20 + filler(5600, i + 50) for i in range(3)]
@@ -361,11 +378,11 @@ class TestScanModes:
             body = "".join((unit * 10 if internal else "") + "".join(rng.choice("ACGT") for _ in range(300)) for _ in range(60))
             return unit * 10 + body + inward(unit, 10)
 
-        r = scan([contig(1, True), contig(2, True)], "denovo")
+        r = scan([contig(i, True) for i in (1, 2, 3)], "denovo")
         assert (r.call, r.unit, r.denovo_unit, r.n_ends) == (CALL_NONE, "", "", 0)
-        assert len(r.tracts) == 4  # the tracts stay in the output
-        r = scan([contig(1, False), contig(2, False)], "denovo")
-        assert (r.call, r.unit, r.n_ends) == (CALL_DENOVO, canonical_unit(unit), 4)
+        assert len(r.tracts) == 6  # the tracts stay in the output
+        r = scan([contig(i, False) for i in (1, 2, 3)], "denovo")
+        assert (r.call, r.unit, r.n_ends) == (CALL_DENOVO, canonical_unit(unit), 6)
 
     BROKEN = "".join("TTAGGG" * copies + insert for copies, insert in ((4, "A"), (5, "CT"), (3, "ACA"), (6, "T"), (4, "CAC"), (5, "A"), (3, "TC"), (6, "ACT"), (4, "C"), (5, "AA")))
 
@@ -391,8 +408,8 @@ class TestScanModes:
         assert (r.denovo_unit, r.denovo_n_ends, r.denovo_polarity) == (canonical_unit(UNIT20), 6, 1.0)
 
     def test_denovo_call_counts_ends_of_contigs_searched_de_novo(self):
-        r = scan(genome_with_ends(UNIT20, 4, copies=10) + [filler(3000, 77)], "auto")
-        assert (r.call, r.n_ends, r.ends_examined, r.denovo_ends_examined) == (CALL_DENOVO, 4, 4, 4)
+        r = scan(genome_with_ends(UNIT20, 6, copies=10) + [filler(3000, 77)], "auto")
+        assert (r.call, r.n_ends, r.ends_examined, r.denovo_ends_examined) == (CALL_DENOVO, 6, 6, 6)
         assert scan([scaffold(seed=1), filler(3000, 77)], "auto").ends_examined == 4
 
     def test_window_larger_than_default(self):
@@ -560,8 +577,13 @@ class TestAssessModes:
             assert rep["DENOVO ENDS"].split()[0] == str(n_fwd + n_rev)
 
     def test_denovo_lines(self, tmp_path):
+        rep = self._report(tmp_path, genome_with_ends(UNIT20, 6, copies=10), telomere_mode="denovo")
+        assert (rep["TELOMERE CALL"], rep["TELOMERE UNIT"], rep["TERMINAL T2T"]) == ("denovo", canonical_unit(UNIT20), "3")
+        assert (rep["DENOVO UNIT"], rep["DENOVO ENDS"], rep["DENOVO POLARITY"]) == (canonical_unit(UNIT20), "6 of 6", "1.00")
+
+    def test_denovo_few_ends_lines(self, tmp_path):
         rep = self._report(tmp_path, genome_with_ends(UNIT20, 4, copies=10), telomere_mode="denovo")
-        assert (rep["TELOMERE CALL"], rep["TELOMERE UNIT"], rep["TERMINAL T2T"]) == ("denovo", canonical_unit(UNIT20), "2")
+        assert (rep["TELOMERE CALL"], rep["TELOMERE UNIT"], rep["TERMINAL T2T"]) == ("denovo_few_ends", "none", "0")
         assert (rep["DENOVO UNIT"], rep["DENOVO ENDS"], rep["DENOVO POLARITY"]) == (canonical_unit(UNIT20), "4 of 4", "1.00")
 
     def test_tsv_written(self, tmp_path):

@@ -218,7 +218,7 @@ def _telomere_lines(result: TelomereResult) -> list[tuple[str, str]]:
     """Format a telomere call as report lines.
 
     ``TELOMERE UNIT``, ``TELOMERE ENDS`` and ``TERMINAL T2T`` are set only by a ``motif`` or
-    ``denovo`` call. The unit of a ``short_unit_*`` call is shown on the ``DENOVO`` lines only.
+    ``denovo`` call. The unit of any other de novo call is shown on the ``DENOVO`` lines only.
 
     Args:
         result: The call of a ``TelomereScan``.
