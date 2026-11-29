@@ -52,7 +52,9 @@ Telomere modes
     The longest tandem repeat with a period of 4-40 bp that starts within 50 bp of the edge and
     keeps >= 0.85 match to itself shifted by the period is taken (minimum 60 bp), with a
     fallback for repeats broken by indels. The unit is reported as the G-rich strand in its
-    minimum rotation (``TTAGGG`` is shown as ``AGGGTT``). A unit is called when it is at >= 2
+    minimum rotation (``TTAGGG`` is shown as ``AGGGTT``); a unit with equal G+T and C+A counts
+    has no G-rich strand and is reported as the minimum rotation of both strands
+    (``TTAGGGTCAACA`` is shown as ``AACATTAGGGTC``, ``CT`` as ``AG``). A unit is called when it is at >= 2
     ends and its rate at the ends is >= 5 times its rate in 300 random internal windows. This
     mode keeps contigs >= 8000 bp in memory.
 
@@ -105,7 +107,7 @@ The added report lines:
 ``end_coord`` (0-based, end exclusive), ``terminal``, ``distance_to_end`` and ``method``
 (``motif``, ``denovo_periodic`` or ``denovo_kmer_runs``). ``strand`` is ``+`` when the monomer
 reads 5'->3' on the forward strand of the contig; a telomere has ``-`` at the 5' end and ``+`` at
-the 3' end. ``denovo_kmer_runs`` rows and palindromic units have ``.`` (no orientation). A name ending in ``.gz`` is written gzip-compressed.
+the 3' end. Palindromic units have ``.`` (no orientation). A name ending in ``.gz`` is written gzip-compressed.
 
 .. note::
 

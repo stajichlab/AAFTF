@@ -352,8 +352,7 @@ class TelomereScan:
             period, start, stop, observed, _purity, method = found
             unit = canonical_unit(observed)
             self._observed[unit].append(observed)
-            # the k-mer fallback returns the canonical unit, not the unit as read: no strand
-            fwd = _orientation(observed, unit) if method == "periodic" else "amb"
+            fwd = _orientation(observed, unit)
             tract = _end_tract(name, n, end, start, stop, unit, (stop - start) // period, {"fwd": True, "rev": False}.get(fwd), f"denovo_{method}")
             self._denovo_tracts.append(tract)
             self._tracts.append(tract)
@@ -607,10 +606,13 @@ def canonical_unit(unit: str) -> str:
 
     Returns:
         The minimum rotation of the G-rich strand; ``TTAGGG`` and ``CCCTAA`` give ``AGGGTT``.
+        A unit with equal G+T and C+A counts (``CT``, ``TTAGGGTCAACA``) has no G-rich strand:
+        it gets the minimum rotation of both strands.
     """
     revcomp = reverse_complement(unit)
-    strand = revcomp if _gt_minus_ca(revcomp) > _gt_minus_ca(unit) else unit
-    return min(strand[i:] + strand[:i] for i in range(len(strand))) if strand else strand
+    diff = _gt_minus_ca(unit) - _gt_minus_ca(revcomp)
+    strands = (unit,) if diff > 0 else (revcomp,) if diff < 0 else (unit, revcomp)
+    return min((strand[i:] + strand[:i] for strand in strands for i in range(len(strand))), default="")
 
 
 def polarity(observed_units: Iterable[str], canonical: str) -> float | None:
@@ -800,7 +802,9 @@ def _detect_kmer_runs(seq: str, min_k: int, max_k: int, tolerance: int) -> tuple
     at least 30% and its first run starts within ``tolerance`` of the edge.
 
     Returns:
-        ``(unit length, start, end, canonical unit, coverage)`` or None.
+        ``(unit length, start, end, unit, coverage)`` or None. The unit is the canonical unit
+        when the runs that read as its strand cover at least as many bases as the runs of the
+        other strand, else its reverse complement.
     """
     head = seq[: _KMER_SPAN + tolerance]
     best: tuple[int, str, int, int] | None = None
@@ -809,6 +813,7 @@ def _detect_kmer_runs(seq: str, min_k: int, max_k: int, tolerance: int) -> tuple
         cover: dict[str, int] = defaultdict(int)
         first: dict[str, int] = {}
         last: dict[str, int] = {}
+        reverse: dict[str, int] = defaultdict(int)
         for m in run_re.finditer(head):
             unit = primitive_unit(m.group(1))
             if len(unit) < _KMER_MIN_UNIT or len(set(unit)) < 2:
@@ -817,12 +822,15 @@ def _detect_kmer_runs(seq: str, min_k: int, max_k: int, tolerance: int) -> tuple
             low, high = m.start(), min(m.end(), _KMER_SPAN)
             if high > low:
                 cover[canonical] += high - low
+                if _orientation(unit, canonical) == "rev":
+                    reverse[canonical] += high - low
             first.setdefault(canonical, m.start())
             last[canonical] = m.end()
         for canonical, covered in cover.items():
             if first[canonical] <= tolerance and (best is None or covered > best[0]):
-                best = (covered, canonical, first[canonical], last[canonical])
+                observed = reverse_complement(canonical) if 2 * reverse[canonical] > covered else canonical
+                best = (covered, observed, first[canonical], last[canonical])
     if best is None or best[0] / _KMER_SPAN < _KMER_MIN_COVER:
         return None
-    covered, canonical, start, stop = best
-    return len(canonical), start, stop, canonical, round(covered / _KMER_SPAN, 3)
+    covered, observed, start, stop = best
+    return len(observed), start, stop, observed, round(covered / _KMER_SPAN, 3)
