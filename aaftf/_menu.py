@@ -32,6 +32,7 @@ import aaftf.polish as polish
 import aaftf.rmdup as rmdup
 import aaftf.sort as aaftf_sort
 import aaftf.taxpurge as taxpurge
+import aaftf.telomere as telomere
 import aaftf.trim as trim
 import aaftf.vecscreen as vecscreen
 from aaftf.utility import CustomHelpFormatter, SubcommandGroup
@@ -782,11 +783,50 @@ def assess_menu(subparsers: ap._SubParsersAction) -> ap.ArgumentParser:
 
     optional.add_argument("-r", "--report", type=str, help="Write the report to this file (default: print to stdout)", metavar="FILE")
 
-    optional.add_argument("-t", "--telomere_monomer", type=str, help="Telomere monomer pattern to search for.", default="TAAC{3,5}")
+    optional.add_argument("-t", "--telomere_monomer", type=str, help="Telomere monomer pattern to search for. With --telomere_mode motif or auto, a pattern other than the default replaces the built-in motif list.", default=telomere.LEGACY_MONOMER)
 
     optional.add_argument("-n", "--telomere_n_repeat", type=int, default=2, help="Telomere minimum number of monomer repeats.")
 
-    optional.add_argument("--telomere_window", type=int, default=200, help="Number of bp to scan at each end for telomere repeats.")
+    optional.add_argument(
+        "--telomere_window",
+        type=int,
+        default=200,
+        help="Number of bp to scan at each end for telomere repeats. The motif, denovo and auto modes scan at least 5000 bp (motifs) and 2000 bp (de novo).",
+    )
+
+    optional.add_argument(
+        "--telomere_mode",
+        choices=telomere.MODES,
+        default="legacy",
+        help="Telomere search. legacy: count -t matches in the end window. motif: built-in motif list (or -t when it is given), "
+        "tracts must reach the contig end. denovo: find the terminal tandem repeat unit without a motif list. "
+        "auto: motif, then denovo. motif, denovo and auto add lines to the report after the legacy ones.",
+    )
+
+    optional.add_argument(
+        "--telomere_terminal_tolerance",
+        type=int,
+        default=telomere.TERMINAL_TOLERANCE,
+        help="Motif search: a tract must start within this many bp of the contig end.",
+        metavar="BP",
+    )
+
+    optional.add_argument(
+        "--telomere_merge_gap",
+        type=int,
+        default=telomere.MERGE_GAP,
+        help="Motif search: merge monomer copies separated by up to this many bp into one tract (0: adjacent copies only).",
+        metavar="BP",
+    )
+
+    optional.add_argument("--telomere_min_length", type=int, default=telomere.MIN_TRACT_LENGTH, help="Motif search: minimum tract length.", metavar="BP")
+
+    optional.add_argument(
+        "--telomere_tsv",
+        type=str,
+        help="Write one row per contig end with a telomere tract to this file (gzip when it ends in .gz); needs --telomere_mode motif, denovo or auto.",
+        metavar="FILE",
+    )
 
     add_verbosity_args(optional)
 

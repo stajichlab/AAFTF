@@ -1,0 +1,449 @@
+"""Unit tests for aaftf/telomere.py and the telomere modes of ``AAFTF assess``.
+
+All sequences are synthetic. No external tools are required.
+"""
+
+import csv
+import gzip
+import random
+
+import pytest
+
+from aaftf import assess
+from aaftf.telomere import (
+    CALL_DENOVO,
+    CALL_MOTIF,
+    CALL_NONE,
+    CALL_SHORT_FEW_ENDS,
+    CALL_SHORT_NONPOLAR,
+    CALL_SHORT_POLAR,
+    CALL_STRAND_BIASED,
+    DEFAULT_MOTIFS,
+    DENOVO_MIN_SCAFFOLD,
+    MERGE_GAP,
+    MIN_TRACT_LENGTH,
+    POLARITY_MIN,
+    POLARITY_MIN_ENDS,
+    SHORT_UNIT_MAX,
+    TERMINAL_TOLERANCE,
+    TSV_COLUMNS,
+    TelomereScan,
+    canonical_unit,
+    classify_call,
+    compile_motifs,
+    detect_tandem,
+    find_motif_tracts,
+    polarity,
+    primitive_unit,
+    reverse_complement,
+    write_tracts_tsv,
+)
+from tests.test_cli import _parse_with_main
+
+pytestmark = pytest.mark.unit
+
+UNIT20 = "ACGGTTCAGATTGCCATGAC"  # not in DEFAULT_MOTIFS, no shorter period
+
+
+def filler(n, seed=7):
+    """Random DNA without a tandem repeat."""
+    rng = random.Random(seed)
+    return "".join(rng.choice("ACGT") for _ in range(n))
+
+
+def scaffold(left="", right="", length=9000, seed=7):
+    """Scaffold of ``length`` bp with ``left`` at the 5' end and ``right`` at the 3' end."""
+    return left + filler(length - len(left) - len(right), seed) + right
+
+
+def inward(unit, copies):
+    """Sequence for a 3' end whose repeat reads as ``unit`` from the edge inward."""
+    return reverse_complement(unit * copies)
+
+
+def tracts_of(seq, **kwargs):
+    kwargs.setdefault("merge_gap", MERGE_GAP)
+    motifs = compile_motifs(kwargs.pop("patterns", DEFAULT_MOTIFS), kwargs.pop("merge_gap"))
+    return find_motif_tracts("s1", seq, motifs, **kwargs)
+
+
+def scan(seqs, mode, **kwargs):
+    s = TelomereScan(mode=mode, **kwargs)
+    for i, seq in enumerate(seqs):
+        s.add(f"s{i}", seq)
+    return s.result()
+
+
+def genome_with_ends(unit, n_fwd, n_rev=0, copies=40):
+    """Scaffolds whose ends carry ``unit``: ``n_fwd`` ends read inward as the unit, ``n_rev`` as its reverse complement."""
+    ends = [unit] * n_fwd + [reverse_complement(unit)] * n_rev
+    if len(ends) % 2:
+        ends.append(None)
+    seqs = []
+    for i in range(0, len(ends), 2):
+        left = ends[i] * copies if ends[i] else ""
+        right = inward(ends[i + 1], copies) if ends[i + 1] else ""
+        seqs.append(scaffold(left, right, seed=100 + i))
+    return seqs
+
+
+class TestConstants:
+    """Thresholds shared with the BFD implementation (TELOMERE_PLAN.md step E)."""
+
+    def test_thresholds(self):
+        assert (SHORT_UNIT_MAX, POLARITY_MIN, POLARITY_MIN_ENDS) == (3, 0.80, 5)
+        assert (TERMINAL_TOLERANCE, MERGE_GAP) == (30, 8)
+
+    def test_default_motifs(self):
+        assert set(DEFAULT_MOTIFS) == {"TTAGGG", "TTAGG", "TTAGGGTCAACA", "TTAGGGG", "TTGGGG", "TCAGGG", "TTA[G]+GGG"}
+
+
+class TestUnitHelpers:
+    def test_primitive(self):
+        assert primitive_unit("ATTATT") == "ATT"
+        assert primitive_unit("ATAT") == "AT"
+        assert primitive_unit("TTAGGG") == "TTAGGG"
+
+    def test_canonical_is_strand_and_rotation_independent(self):
+        assert canonical_unit("CCCTAA") == canonical_unit("TTAGGG") == canonical_unit("GGGTTA") == "AGGGTT"
+
+    def test_polarity(self):
+        canon = canonical_unit("TTAGGG")
+        assert polarity(["TTAGGG"] * 4, canon) == 1.0
+        assert polarity(["TTAGGG"] * 2 + ["CCCTAA"] * 2, canon) == 0.5
+        assert polarity(["AT", "TA"], "AT") is None  # palindromic unit: no orientation
+        assert polarity([], canon) is None
+
+
+class TestMotifTracts:
+    def test_ccctaa_at_5prime_and_ttaggg_at_3prime(self):
+        hits = tracts_of(scaffold("CCCTAA" * 10, "TTAGGG" * 10))
+        assert [(h.end, h.strand, h.monomer, h.repeat_count, h.tract_length, h.terminal, h.distance_to_end) for h in hits] == [
+            ("5prime", "-", "TTAGGG", 10, 60, True, 0),
+            ("3prime", "+", "TTAGGG", 10, 60, True, 0),
+        ]
+        assert (hits[0].start, hits[0].end_coord) == (0, 60)
+        assert (hits[1].start, hits[1].end_coord) == (8940, 9000)
+
+    def test_both_strands_at_both_ends(self):
+        hits = tracts_of(scaffold("TTAGGG" * 10, "CCCTAA" * 10))
+        assert [(h.end, h.strand, h.monomer) for h in hits] == [("5prime", "+", "TTAGGG"), ("3prime", "-", "TTAGGG")]
+
+    def test_lower_case_sequence(self):
+        assert len(tracts_of(scaffold("CCCTAA" * 10).lower())) == 1
+
+    def test_indel_needs_merge_gap(self):
+        seq = scaffold(right="TTAGGG" * 5 + "TTAGG" + "TTAGGG" * 5)
+        assert tracts_of(seq, merge_gap=0) == []
+        (hit,) = tracts_of(seq, merge_gap=8)
+        assert (hit.end, hit.monomer, hit.repeat_count, hit.tract_length) == ("3prime", "TTAGGG", 10, 65)
+
+    def test_tract_25bp_from_edge_needs_tolerance(self):
+        seq = scaffold("GATTGCATGCAGTCAGTGCAGATCA" + "CCCTAA" * 10)
+        assert tracts_of(seq, terminal_tolerance=10) == []
+        (hit,) = tracts_of(seq, terminal_tolerance=30)
+        assert (hit.end, hit.distance_to_end, hit.start, hit.terminal) == ("5prime", 25, 25, True)
+
+    def test_12mer_is_named_not_ttaggg(self):
+        (hit,) = tracts_of(scaffold(right="TTAGGGTCAACA" * 10))
+        assert (hit.monomer, hit.repeat_count, hit.tract_length) == ("TTAGGGTCAACA", 10, 120)
+
+    def test_ttagggg_is_named_not_ttaggg(self):
+        (hit,) = tracts_of(scaffold(right="TTAGGGG" * 10))
+        assert hit.monomer == "TTAGGGG"
+
+    def test_internal_repeat_not_called(self):
+        seq = filler(3000, 1) + "TTAGGG" * 50 + filler(5700, 2)
+        assert tracts_of(seq) == []
+
+    def test_min_repeats_and_min_length(self):
+        seq = scaffold("CCCTAA" * 4)  # 24 bp
+        assert tracts_of(seq) == []  # shorter than MIN_TRACT_LENGTH
+        assert MIN_TRACT_LENGTH == 36
+        assert len(tracts_of(seq, min_length=12)) == 1
+        assert tracts_of(seq, min_length=12, min_repeats=5) == []
+
+    def test_unlisted_unit_not_found(self):
+        assert tracts_of(scaffold(UNIT20 * 10, inward(UNIT20, 10))) == []
+
+    def test_user_regex_pattern(self):
+        (hit,) = tracts_of(scaffold("TAACCCC" * 10), patterns=["TAAC{3,5}"])
+        assert (hit.end, hit.strand, hit.monomer, hit.repeat_count) == ("5prime", "-", "G{3,5}TTA", 10)
+
+    def test_bad_pattern_raises(self):
+        with pytest.raises(ValueError, match="telomere motif"):
+            compile_motifs(["TTAGG(G"], 8)
+
+    @pytest.mark.parametrize("seq", ["", "A", "ACGT", "CCCTAA" * 3])
+    def test_empty_or_very_short_contig(self, seq):
+        assert tracts_of(seq) == []
+
+    def test_short_contig_is_split_in_half(self):
+        seq = "CCCTAA" * 10 + filler(200) + "TTAGGG" * 10
+        assert [h.end for h in tracts_of(seq)] == ["5prime", "3prime"]
+
+
+class TestDetectTandem:
+    def test_exact_unit(self):
+        period, start, end, unit, purity, method = detect_tandem("TTAGGG" * 30 + filler(1800))
+        assert (period, start, canonical_unit(unit), method) == (6, 0, "AGGGTT", "periodic")
+        assert 170 <= end <= 200 and purity >= 0.95
+
+    def test_20bp_unit(self):
+        period, start, _end, unit, _purity, _method = detect_tandem(UNIT20 * 10 + filler(1800))
+        assert (period, start, canonical_unit(unit)) == (20, 0, canonical_unit(UNIT20))
+
+    def test_unit_is_reduced_to_primitive(self):
+        assert detect_tandem("ATT" * 60 + filler(1800))[3] in {"ATT", "TTA", "TAT"}
+        assert detect_tandem("AC" * 80 + filler(1800))[3] in {"AC", "CA"}
+
+    def test_poly_a_rejected(self):
+        assert detect_tandem("A" * 300 + filler(1700)) is None
+
+    def test_random_sequence(self):
+        assert detect_tandem(filler(2000)) is None
+
+    def test_tract_beyond_tolerance(self):
+        assert detect_tandem(filler(300) + "TTAGGG" * 40 + filler(1460)) is None
+
+    def test_kmer_fallback_for_indel_broken_repeat(self):
+        # insertions at irregular spacing, so that no fixed period holds
+        blocks = ((4, "A"), (5, "CT"), (3, "ACA"), (6, "T"), (4, "CAC"), (5, "A"), (3, "TC"), (6, "ACT"), (4, "C"), (5, "AA"))
+        seq = "".join("TTAGGG" * copies + insert for copies, insert in blocks) + filler(1700)
+        assert detect_tandem(seq, kmer_fallback=False) is None
+        # expected values are the output of the BFD numpy implementation for this sequence
+        assert detect_tandem(seq) == (6, 0, 287, "AGGGTT", 0.9, "kmer_runs")
+
+    @pytest.mark.parametrize("seq", ["", "ACGT", "TTAGGG" * 5])
+    def test_short_input(self, seq):
+        assert detect_tandem(seq) is None
+
+
+class TestClassifyCall:
+    def test_motif_wins_over_short_unit(self):
+        assert classify_call(1, "ATT", 8, 1.0) == CALL_MOTIF
+
+    @pytest.mark.parametrize("unit", ["AGGT", "AGGTT", UNIT20])
+    def test_unit_longer_than_3bp_is_denovo(self, unit):
+        assert classify_call(0, unit, 2, None) == CALL_DENOVO
+
+    @pytest.mark.parametrize("unit", ["AC", "ATT", "ATTATT", "ACAC"])
+    def test_short_unit_gate(self, unit):
+        assert classify_call(0, unit, 8, 0.5) == CALL_SHORT_NONPOLAR
+        assert classify_call(0, unit, 8, 0.79) == CALL_SHORT_NONPOLAR
+        assert classify_call(0, unit, 8, 0.80) == CALL_SHORT_POLAR
+        assert classify_call(0, unit, 8, 1.0) == CALL_SHORT_POLAR
+        assert classify_call(0, unit, 5, 1.0) == CALL_SHORT_POLAR
+        assert classify_call(0, unit, 4, 1.0) == CALL_SHORT_FEW_ENDS
+        assert classify_call(0, unit, 8, None) == CALL_SHORT_FEW_ENDS
+
+    def test_single_base_unit_is_never_a_call(self):
+        assert classify_call(0, "AAAA", 8, 1.0) == CALL_NONE
+
+    def test_strand_biased_and_none(self):
+        assert classify_call(0, "", 0, None, strand_biased_ends=2) == CALL_STRAND_BIASED
+        assert classify_call(0, "", 0, None, strand_biased_ends=1) == CALL_NONE
+        assert classify_call(0, "", 0, None) == CALL_NONE
+
+
+class TestScanModes:
+    def test_legacy_mode_is_rejected(self):
+        with pytest.raises(ValueError, match="mode"):
+            TelomereScan(mode="legacy")
+
+    def test_motif_mode(self):
+        seqs = [scaffold("CCCTAA" * 10, "TTAGGG" * 10, seed=1), scaffold("CCCTAA" * 10, seed=2), scaffold(seed=3)]
+        r = scan(seqs, "motif")
+        assert (r.call, r.unit, r.n_ends, r.t2t, r.polarity, r.ends_examined) == (CALL_MOTIF, "TTAGGG", 3, 1, 1.0, 6)
+        assert r.denovo_ran is False and len(r.tracts) == 3
+
+    def test_motif_ends_count_every_listed_motif(self):
+        seqs = [scaffold("CCCTAA" * 10, "TTAGGG" * 10, seed=1), scaffold("CCCTAA" * 10, "TTAGG" * 10, seed=2)]
+        r = scan(seqs, "motif")
+        assert (r.unit, r.n_ends, r.t2t, r.polarity) == ("TTAGGG", 4, 2, 1.0)
+
+    def test_motif_mode_reports_12mer(self):
+        seqs = [scaffold(reverse_complement("TTAGGGTCAACA" * 10), "TTAGGGTCAACA" * 10)]
+        r = scan(seqs, "motif")
+        assert (r.call, r.unit, r.n_ends, r.t2t) == (CALL_MOTIF, "TTAGGGTCAACA", 2, 1)
+
+    def test_unlisted_20bp_unit_only_in_denovo_mode(self):
+        seqs = genome_with_ends(UNIT20, 4, copies=10)
+        assert scan(seqs, "motif").call == CALL_NONE
+        for mode in ("denovo", "auto"):
+            r = scan(seqs, mode)
+            assert (r.call, r.unit, r.n_ends, r.polarity, r.t2t) == (CALL_DENOVO, canonical_unit(UNIT20), 4, 1.0, 2)
+
+    def test_internal_repeat_not_called(self):
+        seqs = [filler(3000, i) + UNIT20 * 20 + filler(5600, i + 50) for i in range(3)]
+        r = scan(seqs, "auto")
+        assert (r.call, r.unit, r.n_ends, r.t2t, r.tracts) == (CALL_NONE, "", 0, 0, [])
+
+    def test_unit_at_one_end_only_is_not_called(self):
+        r = scan(genome_with_ends(UNIT20, 1, copies=10) + [scaffold(seed=5)], "denovo")
+        assert (r.call, r.unit) == (CALL_NONE, "")
+
+    @pytest.mark.parametrize("unit", ["AC", "ATT"])
+    def test_short_unit_nonpolar(self, unit):
+        r = scan(genome_with_ends(unit, 4, 4), "auto")
+        assert (r.call, r.denovo_n_ends, r.denovo_polarity) == (CALL_SHORT_NONPOLAR, 8, 0.5)
+        assert primitive_unit(r.denovo_unit) == r.denovo_unit and len(r.denovo_unit) == len(unit)
+        assert (r.unit, r.n_ends, r.t2t) == ("", 0, 0)
+
+    @pytest.mark.parametrize("unit", ["AC", "ATT"])
+    def test_short_unit_polar(self, unit):
+        r = scan(genome_with_ends(unit, 8), "auto")
+        assert (r.call, r.denovo_n_ends, r.denovo_polarity) == (CALL_SHORT_POLAR, 8, 1.0)
+        assert (r.unit, r.n_ends, r.t2t) == ("", 0, 0)
+
+    @pytest.mark.parametrize("unit", ["AC", "ATT"])
+    def test_short_unit_few_ends(self, unit):
+        r = scan(genome_with_ends(unit, 3) + [scaffold(seed=9)], "auto")
+        assert (r.call, r.denovo_n_ends) == (CALL_SHORT_FEW_ENDS, 3)
+        assert (r.unit, r.n_ends, r.t2t) == ("", 0, 0)
+
+    def test_palindromic_short_unit_has_no_polarity(self):
+        r = scan(genome_with_ends("AT", 8), "denovo")
+        assert (r.call, r.denovo_unit, r.denovo_n_ends, r.denovo_polarity) == (CALL_SHORT_FEW_ENDS, "AT", 8, None)
+
+    def test_4bp_unit_is_denovo(self):
+        r = scan(genome_with_ends("AGGT", 8), "auto")
+        assert (r.call, r.unit, r.n_ends, r.polarity, r.t2t) == (CALL_DENOVO, "AGGT", 8, 1.0, 4)
+
+    def test_poly_a_ends_are_not_a_unit(self):
+        r = scan(genome_with_ends("A", 8, copies=300), "auto")
+        assert (r.call, r.unit, r.denovo_unit, r.strand_biased_ends) == (CALL_STRAND_BIASED, "", "", 8)
+
+    def test_motif_plus_short_denovo_unit_is_motif(self):
+        seqs = genome_with_ends("ATT", 8) + [scaffold("CCCTAA" * 10, "TTAGGG" * 10, seed=4)]
+        r = scan(seqs, "auto")
+        assert (r.call, r.unit, r.n_ends, r.t2t) == (CALL_MOTIF, "TTAGGG", 2, 1)
+        assert (r.denovo_unit, r.denovo_n_ends) == ("ATT", 8)
+        assert scan(seqs, "denovo").call == CALL_SHORT_POLAR
+
+    def test_denovo_skips_short_scaffolds(self):
+        seqs = [scaffold(UNIT20 * 10, inward(UNIT20, 10), length=DENOVO_MIN_SCAFFOLD - 1, seed=i) for i in range(3)]
+        r = scan(seqs, "denovo")
+        assert (r.call, r.ends_examined) == (CALL_NONE, 0)
+
+    @pytest.mark.parametrize("mode", ["motif", "denovo", "auto"])
+    def test_empty_and_very_short_contigs(self, mode):
+        r = scan(["", "A", "ACGT" * 5], mode)
+        assert (r.call, r.unit, r.n_ends, r.t2t, r.tracts) == (CALL_NONE, "", 0, 0, [])
+
+    def test_no_contigs(self):
+        assert scan([], "auto").call == CALL_NONE
+
+    def test_result_is_repeatable(self):
+        seqs = genome_with_ends(UNIT20, 4, copies=10)
+        assert scan(seqs, "auto") == scan(seqs, "auto")
+
+
+class TestTsv:
+    def _tracts(self):
+        return scan([scaffold("CCCTAA" * 10, "TTAGGG" * 10)], "motif").tracts
+
+    def test_columns_and_rows(self, tmp_path):
+        out = tmp_path / "telo.tsv"
+        write_tracts_tsv(self._tracts(), str(out))
+        rows = list(csv.DictReader(out.open(), delimiter="\t"))
+        assert list(rows[0]) == list(TSV_COLUMNS)
+        assert {"scaffold", "end", "strand", "monomer", "repeat_count", "tract_length", "terminal", "distance_to_end"} <= set(TSV_COLUMNS)
+        assert [(r["scaffold"], r["end"], r["strand"], r["monomer"], r["repeat_count"], r["tract_length"], r["terminal"], r["distance_to_end"]) for r in rows] == [
+            ("s0", "5prime", "-", "TTAGGG", "10", "60", "True", "0"),
+            ("s0", "3prime", "+", "TTAGGG", "10", "60", "True", "0"),
+        ]
+
+    def test_gzip_output(self, tmp_path):
+        out = tmp_path / "telo.tsv.gz"
+        write_tracts_tsv(self._tracts(), str(out))
+        with gzip.open(out, "rt") as fh:
+            assert len(fh.read().splitlines()) == 3
+
+
+def _write_fasta(path, seqs):
+    path.write_text("".join(f">s{i}\n{seq}\n" for i, seq in enumerate(seqs)))
+    return str(path)
+
+
+class TestAssessModes:
+    """``AAFTF assess --telomere_mode``: the legacy lines stay, new lines follow them."""
+
+    def _report(self, tmp_path, seqs, **kwargs):
+        report = tmp_path / "report.txt"
+        assess.run(input=_write_fasta(tmp_path / "g.fasta", seqs), report=str(report), **kwargs)
+        lines = [line.split("  =  ") for line in report.read_text().splitlines()[1:]]
+        return {key.strip(): value for key, value in lines}
+
+    def test_legacy_report_has_no_new_lines(self, tmp_path):
+        seqs = [scaffold("CCCTAA" * 10, "TTAGGG" * 10)]
+        default = self._report(tmp_path, seqs)
+        assert default == self._report(tmp_path, seqs, telomere_mode="legacy")
+        assert not [k for k in default if k.startswith(("TELOMERE ", "DENOVO", "TERMINAL")) and k not in ("TELOMERE FWD", "TELOMERE REV")]
+        assert (default["TELOMERE FWD"], default["TELOMERE REV"], default["T2T SCAFFOLDS"]) == ("1", "1", "1")
+
+    def test_motif_mode_lines(self, tmp_path):
+        rep = self._report(tmp_path, [scaffold("CCCTAA" * 10, "TTAGGG" * 10), scaffold(seed=3)], telomere_mode="motif")
+        assert (rep["TELOMERE FWD"], rep["TELOMERE REV"], rep["T2T SCAFFOLDS"]) == ("1", "1", "1")
+        assert rep["TELOMERE MODE"] == "motif"
+        assert rep["TELOMERE CALL"] == "motif"
+        assert rep["TELOMERE UNIT"] == "TTAGGG"
+        assert rep["TELOMERE ENDS"] == "2 of 4"
+        assert rep["TELO POLARITY"] == "1.00"
+        assert rep["TERMINAL T2T"] == "1"
+        assert "DENOVO UNIT" not in rep
+
+    def test_12mer_named_in_report(self, tmp_path):
+        rep = self._report(tmp_path, [scaffold(right="TTAGGGTCAACA" * 10)], telomere_mode="motif")
+        assert rep["TELOMERE UNIT"] == "TTAGGGTCAACA"
+
+    def test_monomer_option_overrides_motif_list(self, tmp_path):
+        seqs = [scaffold(right="TTAGGGTCAACA" * 10)]
+        assert self._report(tmp_path, seqs, telomere_mode="motif", telomere_monomer="TTGGGG")["TELOMERE CALL"] == "none"
+        assert self._report(tmp_path, seqs, telomere_mode="motif", telomere_monomer="TTAGGG")["TELOMERE UNIT"] == "TTAGGG"
+
+    def test_short_unit_does_not_set_headline_or_t2t(self, tmp_path):
+        for n_fwd, n_rev, call in ((8, 0, "short_unit_polar"), (4, 4, "short_unit_nonpolar"), (3, 0, "short_unit_few_ends")):
+            rep = self._report(tmp_path, genome_with_ends("ATT", n_fwd, n_rev), telomere_mode="auto")
+            assert rep["TELOMERE CALL"] == call
+            assert (rep["TELOMERE UNIT"], rep["TELOMERE ENDS"][0], rep["TERMINAL T2T"], rep["T2T SCAFFOLDS"]) == ("none", "0", "0", "0")
+            assert rep["DENOVO UNIT"] == "ATT"
+            assert rep["DENOVO ENDS"].split()[0] == str(n_fwd + n_rev)
+
+    def test_denovo_lines(self, tmp_path):
+        rep = self._report(tmp_path, genome_with_ends(UNIT20, 4, copies=10), telomere_mode="denovo")
+        assert (rep["TELOMERE CALL"], rep["TELOMERE UNIT"], rep["TERMINAL T2T"]) == ("denovo", canonical_unit(UNIT20), "2")
+        assert (rep["DENOVO UNIT"], rep["DENOVO ENDS"], rep["DENOVO POLARITY"]) == (canonical_unit(UNIT20), "4 of 4", "1.00")
+
+    def test_tsv_written(self, tmp_path):
+        tsv = tmp_path / "telo.tsv"
+        self._report(tmp_path, [scaffold("CCCTAA" * 10, "TTAGGG" * 10)], telomere_mode="motif", telomere_tsv=str(tsv))
+        assert len(tsv.read_text().splitlines()) == 3
+
+    def test_tsv_needs_a_new_mode(self, tmp_path):
+        with pytest.raises(ValueError, match="telomere_tsv"):
+            self._report(tmp_path, [scaffold()], telomere_tsv=str(tmp_path / "t.tsv"))
+        assert not (tmp_path / "report.txt").exists()
+
+    def test_unknown_mode(self, tmp_path):
+        with pytest.raises(ValueError, match="telomere_mode"):
+            self._report(tmp_path, [scaffold()], telomere_mode="fuzzy")
+
+
+class TestAssessParserTelomereOptions:
+    def test_defaults(self):
+        args = _parse_with_main(["AAFTF", "assess", "-i", "g.fa"])
+        assert args.telomere_mode == "legacy"
+        assert (args.telomere_terminal_tolerance, args.telomere_merge_gap, args.telomere_min_length) == (30, 8, 36)
+        assert args.telomere_tsv is None
+
+    def test_custom(self):
+        argv = ["AAFTF", "assess", "-i", "g.fa", "--telomere_mode", "auto", "--telomere_terminal_tolerance", "10"]
+        argv += ["--telomere_merge_gap", "0", "--telomere_min_length", "24", "--telomere_tsv", "t.tsv.gz"]
+        args = _parse_with_main(argv)
+        assert (args.telomere_mode, args.telomere_terminal_tolerance, args.telomere_merge_gap) == ("auto", 10, 0)
+        assert (args.telomere_min_length, args.telomere_tsv) == (24, "t.tsv.gz")
+
+    def test_bad_mode_rejected(self):
+        with pytest.raises(SystemExit):
+            _parse_with_main(["AAFTF", "assess", "-i", "g.fa", "--telomere_mode", "fuzzy"])
