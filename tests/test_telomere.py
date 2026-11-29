@@ -107,6 +107,17 @@ class TestUnitHelpers:
     def test_canonical_is_strand_and_rotation_independent(self):
         assert canonical_unit("CCCTAA") == canonical_unit("TTAGGG") == canonical_unit("GGGTTA") == "AGGGTT"
 
+    @pytest.mark.parametrize("unit", ["TTAGGGTCAACA", "CT", UNIT20])
+    def test_canonical_of_strand_balanced_unit(self, unit):
+        # G+T equals C+A, so no strand is G-rich: both strands must still get one label
+        assert unit.count("G") + unit.count("T") == unit.count("C") + unit.count("A")
+        assert canonical_unit(unit) == canonical_unit(reverse_complement(unit))
+        assert canonical_unit(unit) == canonical_unit(unit[3:] + unit[:3])
+
+    def test_canonical_labels(self):
+        assert canonical_unit("CT") == canonical_unit("GA") == "AG"
+        assert canonical_unit("TTAGGGTCAACA") == canonical_unit("TGTTGACCCTAA") == "AACATTAGGGTC"
+
     def test_polarity(self):
         canon = canonical_unit("TTAGGG")
         assert polarity(["TTAGGG"] * 4, canon) == 1.0
@@ -238,6 +249,13 @@ class TestDetectTandem:
         # expected values are the output of the BFD numpy implementation for this sequence
         assert detect_tandem(seq) == (6, 0, 287, "AGGGTT", 0.9, "kmer_runs")
 
+    def test_kmer_fallback_returns_unit_in_the_strand_read(self):
+        blocks = ((4, "A"), (5, "CT"), (3, "ACA"), (6, "T"), (4, "CAC"), (5, "A"), (3, "TC"), (6, "ACT"), (4, "C"), (5, "AA"))
+        seq = reverse_complement("".join("TTAGGG" * copies + insert for copies, insert in blocks)) + filler(1700)
+        period, start, _end, unit, _cover, method = detect_tandem(seq)
+        assert (period, start, method) == (6, 2, "kmer_runs")
+        assert unit == reverse_complement("AGGGTT")
+
     @pytest.mark.parametrize("seq", ["", "ACGT", "TTAGGG" * 5])
     def test_short_input(self, seq):
         assert detect_tandem(seq) is None
@@ -318,13 +336,28 @@ class TestScanModes:
         r = scan([contig(1, False), contig(2, False)], "denovo")
         assert (r.call, r.unit, r.n_ends) == (CALL_DENOVO, canonical_unit(unit), 4)
 
-    def test_kmer_runs_tract_has_no_strand(self):
-        blocks = ((4, "A"), (5, "CT"), (3, "ACA"), (6, "T"), (4, "CAC"), (5, "A"), (3, "TC"), (6, "ACT"), (4, "C"), (5, "AA"))
-        broken = "".join("TTAGGG" * copies + insert for copies, insert in blocks)
+    BROKEN = "".join("TTAGGG" * copies + insert for copies, insert in ((4, "A"), (5, "CT"), (3, "ACA"), (6, "T"), (4, "CAC"), (5, "A"), (3, "TC"), (6, "ACT"), (4, "C"), (5, "AA")))
+
+    def test_kmer_runs_tract_has_strand(self):
+        broken = self.BROKEN
         r = scan([scaffold(broken, reverse_complement(broken), seed=i) for i in range(2)], "denovo")
-        assert [(t.method, t.strand, t.monomer) for t in r.tracts] == [("denovo_kmer_runs", ".", "AGGGTT")] * 4
+        assert [(t.method, t.strand, t.monomer) for t in r.tracts] == [("denovo_kmer_runs", "+", "AGGGTT"), ("denovo_kmer_runs", "-", "AGGGTT")] * 2
         exact = scan([scaffold("CCCTAA" * 30, "TTAGGG" * 30)], "denovo").tracts
         assert [(t.end, t.method, t.strand) for t in exact] == [("5prime", "denovo_periodic", "-"), ("3prime", "denovo_periodic", "+")]
+
+    def test_polarity_with_periodic_and_kmer_runs_ends(self):
+        # every end reads CCCTAA from the edge inward: 2 ends exact, 2 ends broken by insertions
+        broken = reverse_complement(self.BROKEN)  # reads CCCTAA with insertions
+        seqs = [scaffold("CCCTAA" * 30, "TTAGGG" * 30, seed=1), scaffold(broken, reverse_complement(broken), seed=2)]
+        r = scan(seqs, "denovo")
+        assert sorted(t.method for t in r.tracts) == ["denovo_kmer_runs"] * 2 + ["denovo_periodic"] * 2
+        assert (r.denovo_unit, r.denovo_n_ends, r.denovo_polarity) == ("AGGGTT", 4, 1.0)
+
+    def test_strand_balanced_unit_in_both_orientations_is_one_unit(self):
+        r = scan(genome_with_ends(UNIT20, 3, 3, copies=10), "denovo")
+        assert (r.denovo_unit, r.denovo_n_ends, r.denovo_polarity) == (canonical_unit(UNIT20), 6, 0.5)
+        r = scan(genome_with_ends(UNIT20, 6, 0, copies=10), "denovo")
+        assert (r.denovo_unit, r.denovo_n_ends, r.denovo_polarity) == (canonical_unit(UNIT20), 6, 1.0)
 
     def test_denovo_call_counts_ends_of_contigs_searched_de_novo(self):
         r = scan(genome_with_ends(UNIT20, 4, copies=10) + [filler(3000, 77)], "auto")
@@ -340,7 +373,7 @@ class TestScanModes:
         r = scan(genome_with_ends(UNIT20, 1, copies=10) + [scaffold(seed=5)], "denovo")
         assert (r.call, r.unit) == (CALL_NONE, "")
 
-    @pytest.mark.parametrize("unit", ["AC", "ATT"])
+    @pytest.mark.parametrize("unit", ["AC", "ATT", "CT"])
     def test_short_unit_nonpolar(self, unit):
         r = scan(genome_with_ends(unit, 4, 4), "auto")
         assert (r.call, r.denovo_n_ends, r.denovo_polarity) == (CALL_SHORT_NONPOLAR, 8, 0.5)

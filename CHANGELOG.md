@@ -29,6 +29,9 @@ Add an entry under `[Unreleased]` with every pull request; the release workflow 
     (`find_telomeres.py`, `denovo_telomere_repeats.py`, `summarize_telomeres.py` at
     Fungi_BFD commit `e13c0ff`). The call classes and thresholds (`SHORT_UNIT_MAX` 3, `POLARITY_MIN` 0.80,
     `POLARITY_MIN_ENDS` 5, tolerance 30, merge gap 8) are the same in both.
+    Two fixes are newer than that commit and go to both: a unit with equal G+T and C+A counts
+    (`CT`, `TTAGGGTCAACA`) gets one label for both strands, and the indel-tolerant fallback
+    reports the unit in the strand that was read, so its ends count in the polarity.
 
 ### Fixed
 
