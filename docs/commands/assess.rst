@@ -73,15 +73,18 @@ Telomere modes
    * - ``motif``
      - At least one terminal tract of a listed motif.
    * - ``denovo``
-     - A de novo unit longer than 3 bp at >= 2 ends.
+     - A de novo unit of >= 6 bp at >= 2 ends, or of 4-5 bp at >= 5 ends with >= 80% of them in
+       one orientation. The top unit is the one at the most ends; when that is a short unit, a
+       unit of >= 4 bp at >= 5 ends with >= 80% in one orientation replaces it.
    * - ``short_unit_polar``
      - Only a de novo unit of <= 3 bp, at >= 5 ends, >= 80% of them in one orientation.
        Unresolved: a microsatellite or a real repeat.
    * - ``short_unit_nonpolar``
-     - Only a de novo unit of <= 3 bp, at >= 5 ends, < 80% of them in one orientation. Likely
+     - Only a short de novo unit (<= 3 bp, or 4-5 bp that fails the test above), at >= 5 ends,
+       < 80% of them in one orientation. Likely
        low-complexity sequence.
    * - ``short_unit_few_ends``
-     - Only a de novo unit of <= 3 bp, at < 5 ends or without a defined orientation (for example
+     - Only a short de novo unit (<= 3 bp, or 4-5 bp), at < 5 ends or without a defined orientation (for example
        ``AT``).
    * - ``strand_biased``
      - No unit, but >= 2 ends whose first 100 bp are >= 90% C+A or G+T (irregular repeats such as

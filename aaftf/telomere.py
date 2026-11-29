@@ -35,6 +35,7 @@ __all__ = [
     "MIN_TRACT_LENGTH",
     "MOTIF_WINDOW",
     "SHORT_UNIT_MAX",
+    "POLARITY_TEST_MAX_LEN",
     "POLARITY_MIN",
     "POLARITY_MIN_ENDS",
     "DENOVO_WINDOW",
@@ -70,6 +71,8 @@ __all__ = [
     "primitive_unit",
     "canonical_unit",
     "polarity",
+    "is_short_unit",
+    "select_top_unit",
     "classify_call",
     "write_tracts_tsv",
 ]
@@ -92,6 +95,9 @@ MOTIF_WINDOW = 5000
 SHORT_UNIT_MAX = 3
 POLARITY_MIN = 0.80
 POLARITY_MIN_ENDS = 5
+# Units of 4 and 5 bp must pass the polarity test to be a de novo call: in the BFD genomes,
+# 4- and 5-bp units unrelated to the genome's motif were polar about as rarely as 3-bp units.
+POLARITY_TEST_MAX_LEN = 5
 
 # de novo search (BFD production values)
 DENOVO_WINDOW = 2000
@@ -358,7 +364,7 @@ class TelomereScan:
             self._tracts.append(tract)
 
     def _top_denovo_unit(self) -> tuple[str, int, float | None]:
-        """Pick the candidate unit found at the most ends.
+        """Pick the top candidate unit (see ``select_top_unit()``).
 
         A unit is a candidate when it is at ``DENOVO_MIN_ENDS`` or more ends and its rate at the
         ends is at least ``DENOVO_MIN_ENRICHMENT`` times its rate in random internal windows.
@@ -381,6 +387,7 @@ class TelomereScan:
                 found = detect_tandem(inward)
                 if found:
                     hits[canonical_unit(found[3])] += 1
+        candidates = []
         for unit, observed in sorted(self._observed.items(), key=lambda item: -len(item[1])):
             n_ends = len(observed)
             if n_ends < DENOVO_MIN_ENDS:
@@ -389,8 +396,8 @@ class TelomereScan:
                 enrichment = (n_ends / max(1, self._denovo_ends)) / (hits[unit] / windows)
                 if enrichment < DENOVO_MIN_ENRICHMENT:
                     continue
-            return unit, n_ends, polarity(observed, unit)
-        return "", 0, None
+            candidates.append((unit, n_ends, polarity(observed, unit)))
+        return select_top_unit(candidates)
 
 
 def make_regex_revcomp(pattern: str) -> str:
@@ -633,12 +640,56 @@ def polarity(observed_units: Iterable[str], canonical: str) -> float | None:
     return max(counts["fwd"], counts["rev"]) / total if total else None
 
 
+def is_short_unit(unit_len: int, n_ends: int, unit_polarity: float | None) -> bool:
+    """Tell whether a de novo unit is kept out of the ``denovo`` call.
+
+    Args:
+        unit_len: Length of the primitive unit in bp.
+        n_ends: Contig ends with the unit.
+        unit_polarity: Its polarity (see ``polarity()``), or None.
+
+    Returns:
+        True for a unit of ``SHORT_UNIT_MAX`` bp or less, and for a unit of up to
+        ``POLARITY_TEST_MAX_LEN`` bp unless it is at ``POLARITY_MIN_ENDS`` or more ends with a
+        polarity of ``POLARITY_MIN`` or more. False for a longer unit.
+    """
+    if unit_len <= SHORT_UNIT_MAX:
+        return True
+    if unit_len <= POLARITY_TEST_MAX_LEN:
+        return n_ends < POLARITY_MIN_ENDS or unit_polarity is None or unit_polarity < POLARITY_MIN
+    return False
+
+
+def select_top_unit(candidates: Sequence[tuple[str, int, float | None]]) -> tuple[str, int, float | None]:
+    """Pick the top de novo unit from the candidate units.
+
+    The first candidate (most ends) is the top unit. When it is a short unit
+    (``is_short_unit()``), the first later candidate longer than ``SHORT_UNIT_MAX`` bp at
+    ``POLARITY_MIN_ENDS`` or more ends with a polarity of ``POLARITY_MIN`` or more replaces it,
+    so that a short unit at more ends does not hide a well-supported longer unit.
+
+    Args:
+        candidates: ``(unit, ends with the unit, polarity)`` of each candidate, most ends first.
+
+    Returns:
+        The top candidate, or ``("", 0, None)`` without candidates.
+    """
+    if not candidates:
+        return "", 0, None
+    top = candidates[0]
+    if is_short_unit(len(top[0]), top[1], top[2]):
+        for unit, n_ends, unit_polarity in candidates[1:]:
+            if len(unit) > SHORT_UNIT_MAX and n_ends >= POLARITY_MIN_ENDS and unit_polarity is not None and unit_polarity >= POLARITY_MIN:
+                return unit, n_ends, unit_polarity
+    return top
+
+
 def classify_call(n_motif_tracts: int, unit: str, n_ends: int, unit_polarity: float | None, strand_biased_ends: int = 0) -> str:
     """Give the call class of an assembly.
 
-    A motif tract wins. Otherwise the de novo unit is reduced to its primitive form: longer
-    than ``SHORT_UNIT_MAX`` bp it is ``denovo``; shorter it is never ``denovo`` but one of the
-    ``short_unit_*`` classes, by its end count and polarity. A unit of one distinct base is no
+    A motif tract wins. Otherwise the de novo unit is reduced to its primitive form. A short
+    unit (``is_short_unit()``) is never ``denovo`` but one of the ``short_unit_*`` classes, by
+    its end count and polarity; any other unit is ``denovo``. A unit of one distinct base is no
     call.
 
     Args:
@@ -655,7 +706,7 @@ def classify_call(n_motif_tracts: int, unit: str, n_ends: int, unit_polarity: fl
         return CALL_MOTIF
     unit = primitive_unit(unit.upper())
     if len(set(unit)) >= 2:
-        if len(unit) > SHORT_UNIT_MAX:
+        if not is_short_unit(len(unit), n_ends, unit_polarity):
             return CALL_DENOVO
         if n_ends < POLARITY_MIN_ENDS or unit_polarity is None:
             return CALL_SHORT_FEW_ENDS

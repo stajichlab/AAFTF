@@ -33,9 +33,11 @@ from aaftf.telomere import (
     compile_motifs,
     detect_tandem,
     find_motif_tracts,
+    is_short_unit,
     polarity,
     primitive_unit,
     reverse_complement,
+    select_top_unit,
     write_tracts_tsv,
 )
 from tests.test_cli import _parse_with_main
@@ -265,9 +267,28 @@ class TestClassifyCall:
     def test_motif_wins_over_short_unit(self):
         assert classify_call(1, "ATT", 8, 1.0) == CALL_MOTIF
 
-    @pytest.mark.parametrize("unit", ["AGGT", "AGGTT", UNIT20])
-    def test_unit_longer_than_3bp_is_denovo(self, unit):
+    @pytest.mark.parametrize("unit", ["AGGGTT", UNIT20])
+    def test_unit_of_6bp_or_more_is_denovo(self, unit):
         assert classify_call(0, unit, 2, None) == CALL_DENOVO
+        assert classify_call(0, unit, 2, 0.5) == CALL_DENOVO
+
+    # the cases of Fungi_BFD nextflow/tests/test_summarize_telomeres.py (same rule in both)
+    def test_is_short_unit_boundaries(self):
+        assert is_short_unit(3, 50, 1.0)  # <= 3 bp is always gated
+        assert is_short_unit(2, 50, 1.0)
+        assert not is_short_unit(4, 5, 0.80)  # 4 bp passes at 5 ends and polarity 0.80
+        assert is_short_unit(4, 4, 1.0)  # too few ends
+        assert is_short_unit(5, 8, 0.79)  # polarity below the minimum
+        assert is_short_unit(5, 8, None)  # polarity undefined
+        assert not is_short_unit(6, 2, 0.5)  # >= 6 bp is never gated
+
+    def test_units_of_4_and_5bp_need_the_polarity_test(self):
+        assert classify_call(0, "AGGT", 8, 1.0) == CALL_DENOVO
+        assert classify_call(0, "AGGT", 8, 0.5) == CALL_SHORT_NONPOLAR
+        assert classify_call(0, "AGGT", 3, 1.0) == CALL_SHORT_FEW_ENDS
+        assert classify_call(0, "AGGTT", 4, 1.0) == CALL_SHORT_FEW_ENDS
+        assert classify_call(0, "AGGTT", 5, 0.8) == CALL_DENOVO
+        assert classify_call(0, "AGGTT", 8, None) == CALL_SHORT_FEW_ENDS
 
     @pytest.mark.parametrize("unit", ["AC", "ATT", "ATTATT", "ACAC"])
     def test_short_unit_gate(self, unit):
@@ -278,6 +299,16 @@ class TestClassifyCall:
         assert classify_call(0, unit, 5, 1.0) == CALL_SHORT_POLAR
         assert classify_call(0, unit, 4, 1.0) == CALL_SHORT_FEW_ENDS
         assert classify_call(0, unit, 8, None) == CALL_SHORT_FEW_ENDS
+
+    def test_gated_top_unit_is_replaced_only_by_a_polar_longer_unit(self):
+        # candidates are (unit, ends, polarity), most ends first
+        assert select_top_unit([("ATT", 30, 0.5), ("ACTGATGTTCTTTAGGGAGGT", 5, 1.0)]) == ("ACTGATGTTCTTTAGGGAGGT", 5, 1.0)
+        assert select_top_unit([("ATT", 30, 0.52), ("AGGT", 8, 0.5)]) == ("ATT", 30, 0.52)
+        assert select_top_unit([("ATT", 30, 0.5), ("AGGGTT", 4, 1.0)]) == ("ATT", 30, 0.5)  # too few ends
+        assert select_top_unit([("ATT", 30, 0.5), ("AGGGTT", 6, 0.5)]) == ("ATT", 30, 0.5)  # not polar
+        assert select_top_unit([("ATT", 30, 0.5), ("AGGGTT", 6, 0.5), ("AGGT", 5, 0.8)]) == ("AGGT", 5, 0.8)
+        assert select_top_unit([("AGGGTT", 2, 0.5), ("ACGGTTCA", 2, 1.0)]) == ("AGGGTT", 2, 0.5)  # first is not gated
+        assert select_top_unit([]) == ("", 0, None)
 
     def test_single_base_unit_is_never_a_call(self):
         assert classify_call(0, "AAAA", 8, 1.0) == CALL_NONE
