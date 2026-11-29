@@ -189,7 +189,8 @@ class TelomereResult:
         n_ends: Contig ends with a terminal tract (of any listed motif, or of the de novo unit).
         polarity: Share of those ends in the majority orientation, or None.
         t2t: Contigs with a terminal tract at both ends.
-        ends_examined: Contig ends searched.
+        ends_examined: Contig ends searched for ``n_ends``: every end, or for a ``denovo`` call
+            and in ``denovo`` mode the ends of contigs >= ``DENOVO_MIN_SCAFFOLD``.
         denovo_ran: Whether the de novo search ran.
         denovo_unit: Top de novo candidate unit, or "".
         denovo_n_ends: Contig ends with that unit.
@@ -321,7 +322,7 @@ class TelomereScan:
             n_ends=n_ends,
             polarity=pol,
             t2t=t2t,
-            ends_examined=self._ends if self._motifs else self._denovo_ends,
+            ends_examined=self._denovo_ends if call == CALL_DENOVO or not self._motifs else self._ends,
             denovo_ran=denovo_ran,
             denovo_unit=denovo_unit,
             denovo_n_ends=denovo_n_ends,
@@ -351,7 +352,8 @@ class TelomereScan:
             period, start, stop, observed, _purity, method = found
             unit = canonical_unit(observed)
             self._observed[unit].append(observed)
-            fwd = _orientation(observed, unit)
+            # the k-mer fallback returns the canonical unit, not the unit as read: no strand
+            fwd = _orientation(observed, unit) if method == "periodic" else "amb"
             tract = _end_tract(name, n, end, start, stop, unit, (stop - start) // period, {"fwd": True, "rev": False}.get(fwd), f"denovo_{method}")
             self._denovo_tracts.append(tract)
             self._tracts.append(tract)
@@ -452,8 +454,10 @@ def reverse_complement(seq: str) -> str:
 def compile_motifs(patterns: Iterable[str], merge_gap: int = MERGE_GAP) -> list[Motif]:
     """Compile motif patterns for ``find_motif_tracts()``.
 
-    A pattern is a DNA string or a simple regex (``TTA[G]+GGG``, ``TAAC{3,5}``). A pattern and
-    its reverse complement are one motif, labeled with the G-rich strand.
+    A pattern is a DNA string or a simple regex (``TTA[G]+GGG``, ``TAAC{3,5}``): bases, ``[...]``
+    classes and quantifiers, as ``make_regex_revcomp()`` handles them. Groups and backslash
+    escapes are not supported. A pattern and its reverse complement are one motif, labeled with
+    the G-rich strand.
 
     Args:
         patterns: Motif patterns.
