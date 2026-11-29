@@ -12,7 +12,18 @@ from typing import Any, TextIO
 from Bio import SeqIO
 from Bio.Seq import Seq
 
-from aaftf.utility import COMPLEMENT, calc_nx, open_maybe_gz
+from aaftf.telomere import (
+    LEGACY_MONOMER,
+    MERGE_GAP,
+    MIN_TRACT_LENGTH,
+    MODES,
+    TERMINAL_TOLERANCE,
+    TelomereResult,
+    TelomereScan,
+    make_regex_revcomp,
+    write_tracts_tsv,
+)
+from aaftf.utility import calc_nx, open_maybe_gz
 
 __all__ = ["run", "genome_asm_stats", "find_telomere", "make_regex_revcomp"]
 
@@ -20,34 +31,75 @@ __all__ = ["run", "genome_asm_stats", "find_telomere", "make_regex_revcomp"]
 logger = logging.getLogger(__name__)
 
 
-def run(input: str, report: str | None = None, telomere_monomer: str = "TAAC{3,5}", telomere_n_repeat: int = 2, telomere_window: int = 200, **kwargs: Any) -> None:
+def run(
+    input: str,
+    report: str | None = None,
+    telomere_monomer: str = LEGACY_MONOMER,
+    telomere_n_repeat: int = 2,
+    telomere_window: int = 200,
+    telomere_mode: str = "legacy",
+    telomere_terminal_tolerance: int = TERMINAL_TOLERANCE,
+    telomere_merge_gap: int = MERGE_GAP,
+    telomere_min_length: int = MIN_TRACT_LENGTH,
+    telomere_tsv: str | None = None,
+    **kwargs: Any,
+) -> None:
     """Print assembly statistics, including telomere counts, and optionally save them.
 
     Args:
         input: Assembly FASTA (optionally gzipped).
         report: File to also write the report to.
-        telomere_monomer: Telomere monomer regex.
+        telomere_monomer: Telomere monomer regex. In the ``motif`` and ``auto`` modes a value
+            other than the default replaces the built-in motif list.
         telomere_n_repeat: Minimum monomer matches at a contig end to call a telomere.
-        telomere_window: Number of bp scanned at each contig end.
+        telomere_window: Number of bp scanned at each contig end (``legacy`` mode; the other
+            modes scan at least ``telomere.MOTIF_WINDOW`` / ``telomere.DENOVO_WINDOW`` bp).
+        telomere_mode: ``legacy`` (monomer count in the end window only), ``motif``, ``denovo``
+            or ``auto`` (see ``aaftf.telomere``); the last three add lines to the report.
+        telomere_terminal_tolerance: Maximum bp between a motif tract and the contig end.
+        telomere_merge_gap: Motif copies separated by up to this many bp form one tract.
+        telomere_min_length: Minimum motif tract length in bp.
+        telomere_tsv: File for one row per contig end with a tract (not in ``legacy`` mode).
         **kwargs: Other parsed CLI attributes (``command``, ``func``, ``quiet``, ...); ignored.
 
     Raises:
         FileNotFoundError: If ``input`` does not exist.
+        ValueError: For an unknown ``telomere_mode``, a bad telomere setting, or
+            ``telomere_tsv`` in ``legacy`` mode.
     """
     if not Path(input).is_file():
         raise FileNotFoundError(f"assembly file not found: {input}")
+    if telomere_mode not in MODES:
+        raise ValueError(f"telomere_mode must be one of {', '.join(MODES)}: {telomere_mode}")
+    scan = None
+    if telomere_mode != "legacy":
+        scan = TelomereScan(
+            mode=telomere_mode,
+            patterns=None if telomere_monomer == LEGACY_MONOMER else [telomere_monomer],
+            min_repeats=telomere_n_repeat,
+            min_length=telomere_min_length,
+            terminal_tolerance=telomere_terminal_tolerance,
+            merge_gap=telomere_merge_gap,
+            window=telomere_window,
+        )
+    elif telomere_tsv:
+        raise ValueError("telomere_tsv needs telomere_mode motif, denovo or auto: the legacy mode records no tracts")
     if report:
         with open(report, "w") as output_handle:
-            genome_asm_stats(input, output_handle, telomere_monomer, telomere_n_repeat, telomere_window)
+            genome_asm_stats(input, output_handle, telomere_monomer, telomere_n_repeat, telomere_window, scan)
     else:
-        genome_asm_stats(input, None, telomere_monomer, telomere_n_repeat, telomere_window)
+        genome_asm_stats(input, None, telomere_monomer, telomere_n_repeat, telomere_window, scan)
+    if scan and telomere_tsv:
+        write_tracts_tsv(scan.result().tracts, telomere_tsv)
+        logger.info("Telomere tracts written to %s", telomere_tsv)
 
 
-def genome_asm_stats(fasta_file: str, output_handle: TextIO | None, telomere_repeat: str, n_minimum: int, telomere_window: int = 200) -> None:
+def genome_asm_stats(fasta_file: str, output_handle: TextIO | None, telomere_repeat: str, n_minimum: int, telomere_window: int = 200, telomere_scan: TelomereScan | None = None) -> None:
     """Calculate genome assembly statistics, print them and optionally write them to a handle.
 
     Reports contig count, total length, min/max/median/mean, L50/N50, L90/N90, GC%, N gaps, soft
-    masking and telomere counts.
+    masking and telomere counts. The ``TELOMERE FWD``, ``TELOMERE REV`` and ``T2T SCAFFOLDS`` lines
+    always come from ``find_telomere()``; with ``telomere_scan`` its call follows them.
 
     Args:
         fasta_file: Assembly FASTA (optionally gzipped).
@@ -55,6 +107,7 @@ def genome_asm_stats(fasta_file: str, output_handle: TextIO | None, telomere_rep
         telomere_repeat: Telomere monomer regex.
         n_minimum: Minimum monomer matches at a contig end to call a telomere.
         telomere_window: Number of bp scanned at each contig end.
+        telomere_scan: Scan that also gets every contig (``motif``, ``denovo`` or ``auto`` mode), or None.
 
     Raises:
         ValueError: If the assembly has no sequences, or only empty ones.
@@ -77,6 +130,8 @@ def genome_asm_stats(fasta_file: str, output_handle: TextIO | None, telomere_rep
                 telomere_stats["T2T SCAFFOLDS"] += 1
 
             seq_str = str(record.seq)
+            if telomere_scan:
+                telomere_scan.add(record.id, seq_str)
             total_masked += sum(1 for c in seq_str if c.islower())
             seq_upper = seq_str.upper()
             gc_bases += sum(seq_upper.count(x) for x in ["G", "C", "S"])
@@ -109,6 +164,9 @@ def genome_asm_stats(fasta_file: str, output_handle: TextIO | None, telomere_rep
         report += f"{'PERCENT MASKED':>15}  =  {100.0 * total_masked / total_len:.2f}\n"
     for f in sorted(telomere_stats):
         report += f"{f:>15}  =  {telomere_stats[f]}\n"
+    if telomere_scan:
+        for label, value in _telomere_lines(telomere_scan.result()):
+            report += f"{label:>15}  =  {value}\n"
 
     print(report)
     if output_handle:
@@ -156,46 +214,35 @@ def find_telomere(seq: Seq | str, monomer: str = "TAACCC", min_copies: int = 2, 
     return forward, reverse
 
 
-def make_regex_revcomp(pattern: str) -> str:
-    """Reverse complement a DNA sequence or simple regex.
+def _telomere_lines(result: TelomereResult) -> list[tuple[str, str]]:
+    """Format a telomere call as report lines.
 
-    Handles single bases and ``[...]`` classes with optional ``{m,n}``/``+``/``*``/``?``
-    quantifiers, which stay attached to their base; other symbols pass through. Based on
-    find_telomeres.py from Markus Hiltunen (https://github.com/markhilt/genome_analysis_tools).
+    ``TELOMERE UNIT``, ``TELOMERE ENDS`` and ``TERMINAL T2T`` are set only by a ``motif`` or
+    ``denovo`` call. The unit of a ``short_unit_*`` call is shown on the ``DENOVO`` lines only.
 
     Args:
-        pattern: Sequence or regex to reverse complement.
+        result: The call of a ``TelomereScan``.
 
     Returns:
-        The reverse-complemented pattern.
+        ``(label, value)`` pairs in report order.
     """
-    token_re = re.compile(r"(\[[^\]]+\]|\w)(?:(\{[0-9,]+\}|\+|\*|\?))?")
 
-    tokens = []
-    pos = 0
-    while pos < len(pattern):
-        m = token_re.match(pattern, pos)
-        if not m:
-            # Pass through any standalone symbol (e.g. delimiters)
-            tokens.append((pattern[pos], ""))
-            pos += 1
-            continue
+    def share(value: float | None) -> str:
+        return "NA" if value is None else f"{value:.2f}"
 
-        base_unit, quantifier = m.group(1), m.group(2) or ""
-
-        # Complement internal characters if it's a bracketed class
-        if base_unit.startswith("[") and base_unit.endswith("]"):
-            inner = base_unit[1:-1]
-            if inner.startswith("^"):
-                comp_inner = "^" + inner[1:].translate(COMPLEMENT)
-            else:
-                comp_inner = inner.translate(COMPLEMENT)
-            comp_base = f"[{comp_inner}]"
-        else:
-            comp_base = base_unit.translate(COMPLEMENT)
-
-        tokens.append((comp_base, quantifier))
-        pos = m.end()
-
-    # Invert token order while keeping quantifier bound to its base
-    return "".join(base + quant for base, quant in reversed(tokens))
+    lines = [
+        ("TELOMERE MODE", result.mode),
+        ("TELOMERE CALL", result.call),
+        ("TELOMERE UNIT", result.unit or "none"),
+        ("TELOMERE ENDS", f"{result.n_ends} of {result.ends_examined}"),
+        ("TELO POLARITY", share(result.polarity)),
+        ("TERMINAL T2T", str(result.t2t)),
+    ]
+    if result.denovo_ran:
+        lines += [
+            ("DENOVO UNIT", result.denovo_unit or "none"),
+            ("DENOVO ENDS", f"{result.denovo_n_ends} of {result.denovo_ends_examined}"),
+            ("DENOVO POLARITY", share(result.denovo_polarity)),
+            ("STRAND BIASED", str(result.strand_biased_ends)),
+        ]
+    return lines

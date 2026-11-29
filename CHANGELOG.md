@@ -6,6 +6,30 @@ Add an entry under `[Unreleased]` with every pull request; the release workflow 
 
 ## [Unreleased]
 
+### Added
+
+- `assess --telomere_mode {legacy,motif,denovo,auto}`: new telomere searches. The default stays
+  `legacy` (the old count), and the `TELOMERE FWD`, `TELOMERE REV` and `T2T SCAFFOLDS` lines do
+  not change in any mode. The other modes add report lines after them (`TELOMERE CALL`,
+  `TELOMERE UNIT`, `TELOMERE ENDS`, `TELO POLARITY`, `TERMINAL T2T`, and `DENOVO UNIT`,
+  `DENOVO ENDS`, `DENOVO POLARITY`, `STRAND BIASED` when the de novo search runs).
+  - `motif` searches a list of motifs (`TTAGGG`, `TTAGG`, `TTAGGGTCAACA`, `TTAGGGG`, `TTGGGG`,
+    `TCAGGG`, `TTA[G]+GGG`; a `-t` value other than the default replaces it) on both strands at
+    both ends. A tract must start within `--telomere_terminal_tolerance` bp (30) of the contig
+    end and be at least `--telomere_min_length` bp (36); copies up to `--telomere_merge_gap` bp
+    (8) apart form one tract. The motif that covers the most bp is named (`TTAGGGTCAACA`, not the
+    `TTAGGG` inside it).
+  - `denovo` finds the terminal tandem repeat unit (period 4-40 bp) without a motif list and
+    calls it when it is at 2 or more ends and rare at internal positions. A unit of 3 bp or less
+    is never a `denovo` call: it is reported as `short_unit_polar`, `short_unit_nonpolar` or
+    `short_unit_few_ends`, and does not set `TELOMERE UNIT` or `TERMINAL T2T`.
+  - `auto` runs both; a motif tract gives the call.
+  - `--telomere_tsv FILE` writes one row per contig end with a tract.
+  - The code is in the new module `aaftf/telomere.py`, a port of the Fungi_BFD telomere scripts
+    (`find_telomeres.py`, `denovo_telomere_repeats.py`, `summarize_telomeres.py` at
+    Fungi_BFD commit `e13c0ff`). The call classes and thresholds (`SHORT_UNIT_MAX` 3, `POLARITY_MIN` 0.80,
+    `POLARITY_MIN_ENDS` 5, tolerance 30, merge gap 8) are the same in both.
+
 ### Fixed
 
 - `get_ram()` no longer undercounts free memory in a cgroup-limited job (SLURM, containers) after
