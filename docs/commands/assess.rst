@@ -105,7 +105,7 @@ The added report lines:
 ``end_coord`` (0-based, end exclusive), ``terminal``, ``distance_to_end`` and ``method``
 (``motif``, ``denovo_periodic`` or ``denovo_kmer_runs``). ``strand`` is ``+`` when the monomer
 reads 5'->3' on the forward strand of the contig; a telomere has ``-`` at the 5' end and ``+`` at
-the 3' end. A name ending in ``.gz`` is written gzip-compressed.
+the 3' end. ``denovo_kmer_runs`` rows and palindromic units have ``.`` (no orientation). A name ending in ``.gz`` is written gzip-compressed.
 
 .. note::
 
