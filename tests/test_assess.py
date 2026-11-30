@@ -1,88 +1,19 @@
 """Unit tests for aaftf/assess.py.
 
-Tests cover the pure-Python helper functions (make_regex_revcomp, find_telomere)
-and the full genome_asm_stats / run() pipeline against known small
-FASTA files.  No external tools are required.
+Tests cover the genome_asm_stats / run() pipeline against known small FASTA files. The
+telomere searches themselves live in aaftf/telomere.py and are tested in test_telomere.py.
+No external tools are required.
 """
 
-import inspect
 import io
 from pathlib import Path
 from unittest.mock import patch
 
 import pytest
-from Bio.Seq import Seq
 
-from aaftf.assess import find_telomere, genome_asm_stats, make_regex_revcomp, run
-from tests.conftest import (
-    TELO_FWD_ONLY,
-    TELO_NONE,
-    TELO_REV_ONLY,
-    TELO_T2T,
-)
+from aaftf.assess import genome_asm_stats, run
 
 pytestmark = pytest.mark.unit
-
-
-# ---------------------------------------------------------------------------
-# make_regex_revcomp  (regex-aware)
-# ---------------------------------------------------------------------------
-
-
-class TestRevcomp:
-    """make_regex_revcomp handles regex bracket metacharacters in the monomer."""
-
-    def test_simple_dna(self):
-        assert make_regex_revcomp("ATCG") == "CGAT"
-
-    def test_all_complement(self):
-        assert make_regex_revcomp("AAAA") == "TTTT"
-        assert make_regex_revcomp("CCCC") == "GGGG"
-
-    def test_regex_monomer(self):
-        # revcomp of "TAA[C]+" should be "[G]+TTA"
-        rc = make_regex_revcomp("TAA[C]+")
-        assert rc == "[G]+TTA"
-
-    def test_symmetric(self):
-        # make_regex_revcomp(make_regex_revcomp(seq)) should equal seq for plain DNA
-        seq = "ATCGATCG"
-        assert make_regex_revcomp(make_regex_revcomp(seq)) == seq
-
-
-# ---------------------------------------------------------------------------
-# find_telomere
-# ---------------------------------------------------------------------------
-
-
-class TestFindTelomere:
-    MONOMER = "TAA[C]+"
-    N = 2
-
-    def _check(self, seq_str):
-        from Bio.Seq import Seq
-
-        return find_telomere(Seq(seq_str), self.MONOMER, self.N)
-
-    def test_t2t_both_ends(self):
-        fwd, rev = self._check(TELO_T2T)
-        assert fwd is True
-        assert rev is True
-
-    def test_forward_only(self):
-        fwd, rev = self._check(TELO_FWD_ONLY)
-        assert fwd is True
-        assert rev is False
-
-    def test_reverse_only(self):
-        fwd, rev = self._check(TELO_REV_ONLY)
-        assert fwd is False
-        assert rev is True
-
-    def test_no_telomere(self):
-        fwd, rev = self._check(TELO_NONE)
-        assert fwd is False
-        assert rev is False
 
 
 # ---------------------------------------------------------------------------
@@ -197,40 +128,6 @@ class TestAssessRunErrors:
         fasta.write_text(content)
         with pytest.raises(ValueError, match="contains no sequence"):
             run(input=str(fasta))
-
-
-# ---------------------------------------------------------------------------
-# find_telomere with the real CLI default monomer
-# ---------------------------------------------------------------------------
-
-
-class TestFindTelomereDefaultMonomer:
-    """Telomere calls with run()'s default monomer and repeat count."""
-
-    MONOMER = inspect.signature(run).parameters["telomere_monomer"].default
-    N = inspect.signature(run).parameters["telomere_n_repeat"].default
-    FILLER = "GATTGCATGCAGTCAGTGCA" * 30  # 600 bp, no TAAC
-
-    def test_default_repeat_count(self):
-        assert self.N == 2
-
-    def test_forward_telomere(self):
-        seq = "TAACCC" * 4 + self.FILLER
-        assert find_telomere(Seq(seq), self.MONOMER, self.N) == (True, False)
-
-    def test_reverse_telomere(self):
-        seq = str(Seq("TAACCC" * 4 + self.FILLER).reverse_complement())
-        assert find_telomere(Seq(seq), self.MONOMER, self.N) == (False, True)
-
-    def test_single_copy_not_called(self):
-        seq = "TAACCC" + self.FILLER
-        assert find_telomere(Seq(seq), self.MONOMER, self.N) == (False, False)
-
-    def test_taac_with_one_c_not_called(self):
-        seq = "TAAC" * 6 + self.FILLER
-        rc = str(Seq(seq).reverse_complement())
-        assert find_telomere(Seq(seq), self.MONOMER, self.N) == (False, False)
-        assert find_telomere(Seq(rc), self.MONOMER, self.N) == (False, False)
 
 
 class TestAssessRunReportHandle:

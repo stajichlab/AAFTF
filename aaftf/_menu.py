@@ -785,12 +785,12 @@ def assess_menu(subparsers: ap._SubParsersAction) -> ap.ArgumentParser:
 
     optional.add_argument("-t", "--telomere_monomer", type=str, help="Telomere monomer pattern to search for. With --telomere_mode motif or auto, a pattern other than the default replaces the built-in motif list.", default=telomere.LEGACY_MONOMER)
 
-    optional.add_argument("-n", "--telomere_n_repeat", type=int, default=2, help="Telomere minimum number of monomer repeats.")
+    optional.add_argument("-n", "--telomere_n_repeat", type=int, default=telomere.LEGACY_MIN_COPIES, help="Telomere minimum number of monomer repeats.")
 
     optional.add_argument(
         "--telomere_window",
         type=int,
-        default=200,
+        default=telomere.LEGACY_WINDOW,
         help="Number of bp to scan at each end for telomere repeats. The motif, denovo and auto modes scan at least 5000 bp (motifs) and 2000 bp (de novo).",
     )
 

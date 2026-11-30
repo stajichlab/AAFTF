@@ -1,7 +1,9 @@
 """Find telomere repeats at contig ends.
 
-Two searches are available, both used by ``AAFTF assess --telomere_mode``:
+Three searches are available, all used by ``AAFTF assess --telomere_mode``:
 
+* **legacy**: ``find_telomere()`` / ``LegacyScan``, the original count. A single monomer, counted
+  anywhere in a short window at each end. Its three report lines are printed in every mode.
 * **motif**: listed repeat motifs (``DEFAULT_MOTIFS`` or a user pattern). A tract must reach the
   contig end within a tolerance. Copies separated by a few bp are merged into one tract.
 * **de novo**: no motif list. For each contig end the longest tandem repeat with a period of
@@ -24,11 +26,15 @@ from collections import Counter, defaultdict
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 
+from Bio.Seq import Seq
+
 from aaftf.utility import COMPLEMENT, open_maybe_gz
 
 __all__ = [
     "MODES",
     "LEGACY_MONOMER",
+    "LEGACY_WINDOW",
+    "LEGACY_MIN_COPIES",
     "DEFAULT_MOTIFS",
     "TERMINAL_TOLERANCE",
     "MERGE_GAP",
@@ -64,6 +70,7 @@ __all__ = [
     "EndTract",
     "TelomereResult",
     "TelomereScan",
+    "LegacyScan",
     "make_regex_revcomp",
     "reverse_complement",
     "compile_motifs",
@@ -72,6 +79,8 @@ __all__ = [
     "primitive_unit",
     "canonical_unit",
     "polarity",
+    "find_telomere",
+    "report_lines",
     "is_supported_unit",
     "select_top_unit",
     "classify_call",
@@ -81,6 +90,8 @@ __all__ = [
 MODES = ("legacy", "motif", "denovo", "auto")
 # default of ``AAFTF assess -t``; another value replaces DEFAULT_MOTIFS in the motif search
 LEGACY_MONOMER = "TAAC{3,5}"
+LEGACY_WINDOW = 200
+LEGACY_MIN_COPIES = 2
 # Motifs that gave calls in the BFD genomes, as the G-rich strand. The reverse complement is
 # searched too. On a tie the first one in this list is reported.
 DEFAULT_MOTIFS = ("TTAGGG", "TTAGG", "TTAGGGTCAACA", "TTAGGGG", "TTGGGG", "TCAGGG", "TTA[G]+GGG")
@@ -223,6 +234,56 @@ class TelomereResult:
     denovo_ends_examined: int = 0
     strand_biased_ends: int = 0
     tracts: list[EndTract] = field(default_factory=list)
+
+
+class LegacyScan:
+    """Count contig ends matching one monomer, the ``legacy`` search.
+
+    Call ``add()`` for every contig and ``report_lines()`` at the end. The three lines it
+    produces are printed in every ``--telomere_mode``, so this scan always runs.
+    """
+
+    def __init__(self, monomer: str = LEGACY_MONOMER, min_copies: int = LEGACY_MIN_COPIES, window: int = LEGACY_WINDOW) -> None:
+        """Set up a legacy count.
+
+        Args:
+            monomer: Telomere monomer regex.
+            min_copies: Minimum monomer matches at a contig end to count it.
+            window: Number of bp scanned at each contig end.
+        """
+        self.monomer = monomer
+        self.min_copies = min_copies
+        self.window = window
+        self.forward = 0
+        self.reverse = 0
+        self.t2t = 0
+
+    def add(self, seq: Seq | str) -> tuple[bool, bool]:
+        """Count the ends of one contig.
+
+        Args:
+            seq: Contig sequence.
+
+        Returns:
+            ``(start_has_telomere, end_has_telomere)``.
+        """
+        forward, reverse = find_telomere(seq, self.monomer, self.min_copies, self.window)
+        self.forward += forward
+        self.reverse += reverse
+        self.t2t += forward and reverse
+        return forward, reverse
+
+    def report_lines(self) -> list[tuple[str, str]]:
+        """Give the counts as report lines.
+
+        Returns:
+            ``(label, value)`` pairs in report order.
+        """
+        return [
+            ("T2T SCAFFOLDS", str(self.t2t)),
+            ("TELOMERE FWD", str(self.forward)),
+            ("TELOMERE REV", str(self.reverse)),
+        ]
 
 
 class TelomereScan:
@@ -401,6 +462,70 @@ class TelomereScan:
                     continue
             candidates.append((unit, n_ends, polarity(observed, unit)))
         return select_top_unit(candidates)
+
+
+def find_telomere(seq: Seq | str, monomer: str = LEGACY_MONOMER, min_copies: int = LEGACY_MIN_COPIES, window_size: int = LEGACY_WINDOW) -> tuple[bool, bool]:
+    """Check whether each end of a sequence contains telomere repeats (the ``legacy`` search).
+
+    Counts non-overlapping matches of the monomer or its reverse complement (case-insensitive)
+    in the first and last ``window_size`` bp; sequences no longer than two windows are split in
+    half instead. A match anywhere in the window counts, so it need not reach the contig end.
+    Based on find_telomeres.py from Markus Hiltunen
+    (https://github.com/markhilt/genome_analysis_tools).
+
+    Args:
+        seq: Nucleotide sequence.
+        monomer: Telomere monomer regex.
+        min_copies: Minimum matches needed at an end.
+        window_size: Number of bp scanned at each end.
+
+    Returns:
+        ``(start_has_telomere, end_has_telomere)``.
+    """
+    fwd_pattern = monomer.strip()
+    rev_pattern = make_regex_revcomp(fwd_pattern)
+    combined_regex = re.compile(rf"(?:{fwd_pattern}|{rev_pattern})", re.IGNORECASE)
+    seq_len = len(seq)
+    if seq_len <= window_size * 2:
+        mid = seq_len // 2
+        start_seq, end_seq = str(seq[:mid]), str(seq[mid:])
+    else:
+        start_seq, end_seq = str(seq[:window_size]), str(seq[-window_size:])
+    return len(combined_regex.findall(start_seq)) >= min_copies, len(combined_regex.findall(end_seq)) >= min_copies
+
+
+def report_lines(result: TelomereResult) -> list[tuple[str, str]]:
+    """Format a telomere call as report lines.
+
+    ``TELOMERE UNIT``, ``TELOMERE ENDS`` and ``TERMINAL T2T`` are set only by a ``motif`` or
+    ``denovo`` call. The unit of any other de novo call is shown on the ``DENOVO`` lines only.
+
+    Args:
+        result: The call of a ``TelomereScan``.
+
+    Returns:
+        ``(label, value)`` pairs in report order.
+    """
+
+    def share(value: float | None) -> str:
+        return "NA" if value is None else f"{value:.2f}"
+
+    lines = [
+        ("TELOMERE MODE", result.mode),
+        ("TELOMERE CALL", result.call),
+        ("TELOMERE UNIT", result.unit or "none"),
+        ("TELOMERE ENDS", f"{result.n_ends} of {result.ends_examined}"),
+        ("TELO POLARITY", share(result.polarity)),
+        ("TERMINAL T2T", str(result.t2t)),
+    ]
+    if result.denovo_ran:
+        lines += [
+            ("DENOVO UNIT", result.denovo_unit or "none"),
+            ("DENOVO ENDS", f"{result.denovo_n_ends} of {result.denovo_ends_examined}"),
+            ("DENOVO POLARITY", share(result.denovo_polarity)),
+            ("STRAND BIASED", str(result.strand_biased_ends)),
+        ]
+    return lines
 
 
 def make_regex_revcomp(pattern: str) -> str:
