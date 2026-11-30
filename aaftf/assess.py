@@ -14,10 +14,7 @@ from Bio.Seq import Seq
 
 from aaftf.telomere import (
     LEGACY_MONOMER,
-    MERGE_GAP,
-    MIN_TRACT_LENGTH,
     MODES,
-    TERMINAL_TOLERANCE,
     TelomereResult,
     TelomereScan,
     make_regex_revcomp,
@@ -38,9 +35,6 @@ def run(
     telomere_n_repeat: int = 2,
     telomere_window: int = 200,
     telomere_mode: str = "legacy",
-    telomere_terminal_tolerance: int = TERMINAL_TOLERANCE,
-    telomere_merge_gap: int = MERGE_GAP,
-    telomere_min_length: int = MIN_TRACT_LENGTH,
     telomere_tsv: str | None = None,
     **kwargs: Any,
 ) -> None:
@@ -56,9 +50,6 @@ def run(
             modes scan at least ``telomere.MOTIF_WINDOW`` / ``telomere.DENOVO_WINDOW`` bp).
         telomere_mode: ``legacy`` (monomer count in the end window only), ``motif``, ``denovo``
             or ``auto`` (see ``aaftf.telomere``); the last three add lines to the report.
-        telomere_terminal_tolerance: Maximum bp between a motif tract and the contig end.
-        telomere_merge_gap: Motif copies separated by up to this many bp form one tract.
-        telomere_min_length: Minimum motif tract length in bp.
         telomere_tsv: File for one row per contig end with a tract (not in ``legacy`` mode).
         **kwargs: Other parsed CLI attributes (``command``, ``func``, ``quiet``, ...); ignored.
 
@@ -77,9 +68,6 @@ def run(
             mode=telomere_mode,
             patterns=None if telomere_monomer == LEGACY_MONOMER else [telomere_monomer],
             min_repeats=telomere_n_repeat,
-            min_length=telomere_min_length,
-            terminal_tolerance=telomere_terminal_tolerance,
-            merge_gap=telomere_merge_gap,
             window=telomere_window,
         )
     elif telomere_tsv:

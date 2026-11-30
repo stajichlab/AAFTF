@@ -15,10 +15,10 @@ Add an entry under `[Unreleased]` with every pull request; the release workflow 
   `DENOVO ENDS`, `DENOVO POLARITY`, `STRAND BIASED` when the de novo search runs).
   - `motif` searches a list of motifs (`TTAGGG`, `TTAGG`, `TTAGGGTCAACA`, `TTAGGGG`, `TTGGGG`,
     `TCAGGG`, `TTA[G]+GGG`; a `-t` value other than the default replaces it) on both strands at
-    both ends. A tract must start within `--telomere_terminal_tolerance` bp (30) of the contig
-    end and be at least `--telomere_min_length` bp (36); copies up to `--telomere_merge_gap` bp
-    (8) apart form one tract. The motif that covers the most bp is named (`TTAGGGTCAACA`, not the
-    `TTAGGG` inside it).
+    both ends. A tract must start within 30 bp of the contig end and be at least 36 bp; copies up
+    to 8 bp apart form one tract. These three thresholds are constants, not CLI options: they are
+    shared with the Fungi_BFD scripts, and calls are only comparable when they do not change. The
+    motif that covers the most bp is named (`TTAGGGTCAACA`, not the `TTAGGG` inside it).
   - `denovo` finds the terminal tandem repeat unit (period 4-40 bp) without a motif list and
     calls it (`denovo`) when it is 4 bp or longer, rare at internal positions, and at 5 or more
     ends with 80% or more of them in one orientation. A longer unit that fails this is

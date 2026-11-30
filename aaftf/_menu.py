@@ -804,24 +804,6 @@ def assess_menu(subparsers: ap._SubParsersAction) -> ap.ArgumentParser:
     )
 
     optional.add_argument(
-        "--telomere_terminal_tolerance",
-        type=int,
-        default=telomere.TERMINAL_TOLERANCE,
-        help="Motif search: a tract must start within this many bp of the contig end.",
-        metavar="BP",
-    )
-
-    optional.add_argument(
-        "--telomere_merge_gap",
-        type=int,
-        default=telomere.MERGE_GAP,
-        help="Motif search: merge monomer copies separated by up to this many bp into one tract (0: adjacent copies only).",
-        metavar="BP",
-    )
-
-    optional.add_argument("--telomere_min_length", type=int, default=telomere.MIN_TRACT_LENGTH, help="Motif search: minimum tract length.", metavar="BP")
-
-    optional.add_argument(
         "--telomere_tsv",
         type=str,
         help="Write one row per contig end with a telomere tract to this file (gzip when it ends in .gz); needs --telomere_mode motif, denovo or auto.",
