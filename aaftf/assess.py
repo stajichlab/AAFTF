@@ -39,7 +39,7 @@ def run(
     telomere_monomer: str = LEGACY_MONOMER,
     telomere_n_repeat: int = LEGACY_MIN_COPIES,
     telomere_window: int = LEGACY_WINDOW,
-    telomere_mode: str = "legacy",
+    telomere_mode: str = "motif",
     telomere_tsv: str | None = None,
     **kwargs: Any,
 ) -> None:
@@ -53,8 +53,9 @@ def run(
         telomere_n_repeat: Minimum monomer matches at a contig end to call a telomere.
         telomere_window: Number of bp scanned at each contig end (``legacy`` mode; the other
             modes scan at least ``telomere.MOTIF_WINDOW`` / ``telomere.DENOVO_WINDOW`` bp).
-        telomere_mode: ``legacy`` (monomer count in the end window only), ``motif``, ``denovo``
-            or ``auto`` (see ``aaftf.telomere``); the last three add lines to the report.
+        telomere_mode: ``motif`` (default), ``legacy`` (monomer count in the end window only),
+            ``denovo`` or ``auto`` (see ``aaftf.telomere``). The legacy counts are printed in
+            every mode; the other three add lines to the report after them.
         telomere_tsv: File for one row per contig end with a tract (not in ``legacy`` mode).
         **kwargs: Other parsed CLI attributes (``command``, ``func``, ``quiet``, ...); ignored.
 

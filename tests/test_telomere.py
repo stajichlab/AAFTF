@@ -526,16 +526,25 @@ class TestAssessModes:
 
     def test_legacy_report_has_no_new_lines(self, tmp_path):
         seqs = [scaffold("CCCTAA" * 10, "TTAGGG" * 10)]
+        legacy = self._report(tmp_path, seqs, telomere_mode="legacy")
+        assert not [k for k in legacy if k.startswith(("TELOMERE ", "DENOVO", "TERMINAL")) and k not in ("TELOMERE FWD", "TELOMERE REV")]
+        assert (legacy["TELOMERE FWD"], legacy["TELOMERE REV"], legacy["T2T SCAFFOLDS"]) == ("1", "1", "1")
+
+    def test_default_mode_is_motif(self, tmp_path):
+        """The default adds the motif lines and leaves the three legacy counts untouched."""
+        seqs = [scaffold("CCCTAA" * 10, "TTAGGG" * 10)]
         default = self._report(tmp_path, seqs)
-        assert default == self._report(tmp_path, seqs, telomere_mode="legacy")
-        assert not [k for k in default if k.startswith(("TELOMERE ", "DENOVO", "TERMINAL")) and k not in ("TELOMERE FWD", "TELOMERE REV")]
-        assert (default["TELOMERE FWD"], default["TELOMERE REV"], default["T2T SCAFFOLDS"]) == ("1", "1", "1")
+        legacy = self._report(tmp_path, seqs, telomere_mode="legacy")
+        assert default == self._report(tmp_path, seqs, telomere_mode="motif")
+        assert default["TELOMERE MODE"] == "motif"
+        for line in ("TELOMERE FWD", "TELOMERE REV", "T2T SCAFFOLDS"):
+            assert default[line] == legacy[line]
 
     def test_legacy_report_text(self, tmp_path):
-        """The report of the default mode, as it was before the telomere modes were added."""
+        """The legacy report, as it was before the telomere modes were added."""
         fasta = _write_fasta(tmp_path / "g.fasta", ["TAACCC" * 4 + "ACGT" * 150 + "GGGTTA" * 4, "ACGT" * 100 + "acgt" * 25])
         report = tmp_path / "report.txt"
-        assess.run(input=fasta, report=str(report))
+        assess.run(input=fasta, report=str(report), telomere_mode="legacy")
         expected = [
             f"Assembly statistics for: {fasta}",
             "   CONTIG COUNT  =  2",
@@ -604,7 +613,7 @@ class TestAssessModes:
 
     def test_tsv_needs_a_new_mode(self, tmp_path):
         with pytest.raises(ValueError, match="telomere_tsv"):
-            self._report(tmp_path, [scaffold()], telomere_tsv=str(tmp_path / "t.tsv"))
+            self._report(tmp_path, [scaffold()], telomere_mode="legacy", telomere_tsv=str(tmp_path / "t.tsv"))
         assert not (tmp_path / "report.txt").exists()
 
     def test_unknown_mode(self, tmp_path):
@@ -615,7 +624,7 @@ class TestAssessModes:
 class TestAssessParserTelomereOptions:
     def test_defaults(self):
         args = _parse_with_main(["AAFTF", "assess", "-i", "g.fa"])
-        assert args.telomere_mode == "legacy"
+        assert args.telomere_mode == "motif"
         assert args.telomere_tsv is None
 
     def test_custom(self):

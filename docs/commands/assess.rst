@@ -24,19 +24,22 @@ it computes:
   ``-t/--telomere_monomer`` repeat motif (default ``TAAC{3,5}``, the canonical fungal telomere
   repeat) or its reverse complement. Reports counts of **TELOMERE FWD**, **TELOMERE REV**, and
   **T2T SCAFFOLDS** (contigs with a telomere repeat found at *both* ends -- fully
-  telomere-to-telomere assembled chromosomes/scaffolds). This is the ``legacy`` mode and the
-  default. These three lines are printed in every mode.
+  telomere-to-telomere assembled chromosomes/scaffolds). This is the ``legacy`` mode. These
+  three lines are printed in every mode, including the default ``motif``.
 
 Telomere modes
 ==============
 
 ``--telomere_mode`` selects a stricter or a more general search. The ``motif``, ``denovo`` and
-``auto`` modes add lines to the report after the legacy lines. The legacy lines do not change.
+``auto`` modes add lines to the report after the legacy lines. The legacy lines do not change,
+whichever mode is selected.
 
-``legacy`` (default)
-    The count described above. A match anywhere in the end window counts. One motif only.
+``legacy``
+    The count described above. A match anywhere in the end window counts, so an interstitial
+    repeat counts as a telomere, and the forward and reverse patterns are pooled to reach
+    ``-n``. One motif only. Kept so the three counts stay comparable with older reports.
 
-``motif``
+``motif`` (default)
     Searches a built-in list of motifs: ``TTAGGG``, ``TTAGG``, ``TTAGGGTCAACA``, ``TTAGGGG``,
     ``TTGGGG``, ``TCAGGG`` and ``TTA[G]+GGG``, each with its reverse complement, at both ends. A
     ``-t`` value other than the default replaces the list. A tract must start within 30 bp of the
@@ -120,10 +123,16 @@ the 3' end. Palindromic units have ``.`` (no orientation). A name ending in ``.g
 
 .. note::
 
-   The search rules and thresholds are the ones used for the Fungi_BFD genome set. The
-   false-positive rate of the ``legacy`` mode and the recall of each mode are not yet measured on
-   a curated set, so ``legacy`` stays the default. The gate thresholds (3 bp, 5 ends, 0.80)
-   are working values.
+   The search rules and thresholds are the ones used for the Fungi_BFD genome set. The gate
+   thresholds (3 bp, 5 ends, 0.80) are working values.
+
+   ``motif`` is the default because ``legacy`` calls a telomere from a match anywhere in the end
+   window: on synthetic telomere-free contigs its false-positive rate per end is 0.4% at the
+   default 200 bp window and rises to 25% at 2000 bp, while ``motif`` stays at 0% at every window
+   size, since a tract must still start within 30 bp of the contig end. Recall of each mode is
+   not yet measured on a curated set. Because ``motif`` requires a tract of at least 36 bp, a
+   terminal array of only 3-5 copies is reported by ``legacy`` but not by ``motif``; both numbers
+   are in the report.
 
 Output is printed to stdout and, if ``-r/--report`` is given, also written to that file. The
 input may be gzipped. A missing input raises ``FileNotFoundError`` (exit code 2) and an assembly
@@ -152,8 +161,8 @@ Cutoffs / defaults
      - Window scanned at each contig end for telomere repeats (``motif``: at least 5000 bp,
        ``denovo``: at least 2000 bp)
    * - ``--telomere_mode``
-     - ``legacy``
-     - ``legacy``, ``motif``, ``denovo`` or ``auto`` (see "Telomere modes")
+     - ``motif``
+     - ``motif``, ``legacy``, ``denovo`` or ``auto`` (see "Telomere modes")
    * - ``--telomere_tsv``
      - (none)
      - Per-end tract table (not in ``legacy`` mode)
