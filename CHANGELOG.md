@@ -51,6 +51,12 @@ Add an entry under `[Unreleased]` with every pull request; the release workflow 
   copies is counted by `legacy` and not called by `motif`; both numbers are in the report.
   `--telomere_mode legacy` restores the old output. A non-default `-t/--telomere_monomer` now
   also replaces the built-in motif list, in addition to setting the legacy monomer.
+- The `legacy` telomere search now clamps its window to `min(--telomere_window, contig // 2)`,
+  the same clamp the motif and de novo searches use, instead of splitting a contig no longer
+  than two windows in half. The two formulations agree everywhere except the middle base of an
+  odd-length contig shorter than two windows, which the split read into the 3' window and the
+  clamp leaves unread: over 60,000 random sequences of 1-900 bp the call differed once. No base
+  is now read from both ends in any search.
 - `assess` runs about 5% longer and uses about 1 MB more memory with the new default
   (measured on a 38 Mb assembly); `auto` costs more memory, since its de novo background holds
   every contig of at least 8 kb.
