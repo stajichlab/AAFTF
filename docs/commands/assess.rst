@@ -39,11 +39,11 @@ Telomere modes
 ``motif``
     Searches a built-in list of motifs: ``TTAGGG``, ``TTAGG``, ``TTAGGGTCAACA``, ``TTAGGGG``,
     ``TTGGGG``, ``TCAGGG`` and ``TTA[G]+GGG``, each with its reverse complement, at both ends. A
-    ``-t`` value other than the default replaces the list. A tract must start within
-    ``--telomere_terminal_tolerance`` bp (default 30) of the contig end, have >= ``-n`` copies
-    and be >= ``--telomere_min_length`` bp (default 36). Copies separated by up to
-    ``--telomere_merge_gap`` bp (default 8) form one tract, so variant copies and 1-bp indels do
-    not break it. When several motifs match at one end, the motif whose copies cover the most bp
+    ``-t`` value other than the default replaces the list. A tract must start within 30 bp of the
+    contig end, have >= ``-n`` copies and be >= 36 bp. Copies separated by up to 8 bp form one
+    tract, so variant copies and 1-bp indels do not break it. These three tract thresholds are
+    fixed: they are shared with the Fungi_BFD scripts this search is ported from, and a call is
+    only comparable between assemblies when they do not change. When several motifs match at one end, the motif whose copies cover the most bp
     is reported: ``TTAGGGTCAACA`` is named, not the ``TTAGGG`` inside it. Scans 5000 bp at each
     end (more with a larger ``--telomere_window``).
 
@@ -154,15 +154,6 @@ Cutoffs / defaults
    * - ``--telomere_mode``
      - ``legacy``
      - ``legacy``, ``motif``, ``denovo`` or ``auto`` (see "Telomere modes")
-   * - ``--telomere_terminal_tolerance``
-     - 30 (bp)
-     - ``motif``: maximum distance of a tract from the contig end
-   * - ``--telomere_merge_gap``
-     - 8 (bp)
-     - ``motif``: copies separated by up to this many bp form one tract (0: adjacent copies only)
-   * - ``--telomere_min_length``
-     - 36 (bp)
-     - ``motif``: minimum tract length
    * - ``--telomere_tsv``
      - (none)
      - Per-end tract table (not in ``legacy`` mode)
@@ -174,8 +165,7 @@ Invocation
 
     AAFTF assess -i FASTA [-r FILE] [-t TELOMERE_MONOMER] [-n TELOMERE_N_REPEAT]
                  [--telomere_window TELOMERE_WINDOW] [--telomere_mode {legacy,motif,denovo,auto}]
-                 [--telomere_terminal_tolerance BP] [--telomere_merge_gap BP]
-                 [--telomere_min_length BP] [--telomere_tsv FILE] [-q] [-v]
+                 [--telomere_tsv FILE] [-q] [-v]
 
 ``-i/--input`` (alias ``--infile``) is required.
 

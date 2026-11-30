@@ -605,15 +605,18 @@ class TestAssessParserTelomereOptions:
     def test_defaults(self):
         args = _parse_with_main(["AAFTF", "assess", "-i", "g.fa"])
         assert args.telomere_mode == "legacy"
-        assert (args.telomere_terminal_tolerance, args.telomere_merge_gap, args.telomere_min_length) == (30, 8, 36)
         assert args.telomere_tsv is None
 
     def test_custom(self):
-        argv = ["AAFTF", "assess", "-i", "g.fa", "--telomere_mode", "auto", "--telomere_terminal_tolerance", "10"]
-        argv += ["--telomere_merge_gap", "0", "--telomere_min_length", "24", "--telomere_tsv", "t.tsv.gz"]
+        argv = ["AAFTF", "assess", "-i", "g.fa", "--telomere_mode", "auto", "--telomere_tsv", "t.tsv.gz"]
         args = _parse_with_main(argv)
-        assert (args.telomere_mode, args.telomere_terminal_tolerance, args.telomere_merge_gap) == ("auto", 10, 0)
-        assert (args.telomere_min_length, args.telomere_tsv) == (24, "t.tsv.gz")
+        assert (args.telomere_mode, args.telomere_tsv) == ("auto", "t.tsv.gz")
+
+    def test_tract_shape_options_are_not_cli_options(self):
+        """The ported tract thresholds stay constants, so the CLI cannot drift from Fungi_BFD."""
+        for flag in ("--telomere_terminal_tolerance", "--telomere_merge_gap", "--telomere_min_length"):
+            with pytest.raises(SystemExit):
+                _parse_with_main(["AAFTF", "assess", "-i", "g.fa", flag, "10"])
 
     def test_bad_mode_rejected(self):
         with pytest.raises(SystemExit):
