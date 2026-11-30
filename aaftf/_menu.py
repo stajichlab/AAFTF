@@ -797,10 +797,11 @@ def assess_menu(subparsers: ap._SubParsersAction) -> ap.ArgumentParser:
     optional.add_argument(
         "--telomere_mode",
         choices=telomere.MODES,
-        default="legacy",
-        help="Telomere search. legacy: count -t matches in the end window. motif: built-in motif list (or -t when it is given), "
-        "tracts must reach the contig end. denovo: find the terminal tandem repeat unit without a motif list. "
-        "auto: motif, then denovo. motif, denovo and auto add lines to the report after the legacy ones.",
+        default="motif",
+        help="Telomere search. motif (default): built-in motif list (or -t when it is given), tracts must reach the contig end. "
+        "legacy: count -t matches anywhere in the end window; weaker, kept for backward comparison. "
+        "denovo: find the terminal tandem repeat unit without a motif list. auto: motif, then denovo. "
+        "The legacy TELOMERE FWD/REV and T2T SCAFFOLDS counts are printed in every mode; motif, denovo and auto add lines after them.",
     )
 
     optional.add_argument(

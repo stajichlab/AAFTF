@@ -37,6 +37,24 @@ Add an entry under `[Unreleased]` with every pull request; the release workflow 
     (`CT`, `TTAGGGTCAACA`) gets one label for both strands, and the indel-tolerant fallback
     reports the unit in the strand that was read, so its ends count in the polarity.
 
+### Changed
+
+- `assess --telomere_mode` now defaults to `motif` instead of `legacy`. The `TELOMERE FWD`,
+  `TELOMERE REV` and `T2T SCAFFOLDS` counts are unchanged: the legacy search runs in every mode
+  and those three lines keep their old values. The default report gains the six motif lines
+  (`TELOMERE MODE`, `TELOMERE CALL`, `TELOMERE UNIT`, `TELOMERE ENDS`, `TELO POLARITY`,
+  `TERMINAL T2T`), so a report parser that reads fixed line positions needs updating; one that
+  matches field names does not. `legacy` counts a match anywhere in the end window, so an
+  interstitial repeat counts as a telomere: on synthetic telomere-free contigs its false-positive
+  rate per end is 0.4% at the default 200 bp window and 25% at 2000 bp, while `motif` stays at 0%
+  at every window size. `motif` needs a tract of at least 36 bp, so a terminal array of 3-5
+  copies is counted by `legacy` and not called by `motif`; both numbers are in the report.
+  `--telomere_mode legacy` restores the old output. A non-default `-t/--telomere_monomer` now
+  also replaces the built-in motif list, in addition to setting the legacy monomer.
+- `assess` runs about 5% longer and uses about 1 MB more memory with the new default
+  (measured on a 38 Mb assembly); `auto` costs more memory, since its de novo background holds
+  every contig of at least 8 kb.
+
 ### Fixed
 
 - `get_ram()` no longer undercounts free memory in a cgroup-limited job (SLURM, containers) after
