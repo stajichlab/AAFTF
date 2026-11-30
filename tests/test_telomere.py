@@ -674,6 +674,38 @@ class TestRevcomp:
 # ---------------------------------------------------------------------------
 
 
+class TestFindTelomereWindowClamp:
+    """The legacy window is clamped to half the sequence, as in the motif and de novo searches."""
+
+    MARKER = "GGGG"  # its reverse complement (CCCC) cannot match the poly-A filler either
+
+    def _seen(self, n, pos, window=200):
+        """Place the marker at ``pos`` in an otherwise inert contig and report which ends see it."""
+        seq = "A" * pos + self.MARKER + "A" * (n - pos - len(self.MARKER))
+        assert len(seq) == n
+        return find_telomere(seq, self.MARKER, 1, window)
+
+    @pytest.mark.parametrize("n", [50, 51, 399, 400, 401, 1000])
+    def test_windows_match_the_shared_clamp(self, n):
+        """Each end reads exactly min(window, n // 2) bp, and no base is read from both ends."""
+        width = min(200, n // 2)
+        for pos in range(n - len(self.MARKER) + 1):
+            five, three = self._seen(n, pos)
+            assert five == (pos + len(self.MARKER) <= width), f"n={n} pos={pos}: 5' window"
+            assert three == (pos >= n - width), f"n={n} pos={pos}: 3' window"
+            assert not (five and three), f"n={n} pos={pos}: counted at both ends"
+
+    def test_odd_contig_under_two_windows_leaves_its_middle_base_unread(self):
+        """A 399 bp contig reads 199 bp at each end; index 199 belongs to neither window."""
+        assert self._seen(399, 195) == (True, False)  # ends at 199, inside the 5' window
+        assert self._seen(399, 196) == (False, False)  # spans the unread middle base
+        assert self._seen(399, 200) == (False, True)  # starts after it, inside the 3' window
+
+    def test_sequence_shorter_than_two_bases_is_never_called(self):
+        for seq in ("", "G"):
+            assert find_telomere(seq, self.MARKER, 1) == (False, False)
+
+
 class TestFindTelomere:
     MONOMER = "TAA[C]+"
     N = 2

@@ -468,30 +468,29 @@ def find_telomere(seq: Seq | str, monomer: str = LEGACY_MONOMER, min_copies: int
     """Check whether each end of a sequence contains telomere repeats (the ``legacy`` search).
 
     Counts non-overlapping matches of the monomer or its reverse complement (case-insensitive)
-    in the first and last ``window_size`` bp; sequences no longer than two windows are split in
-    half instead. A match anywhere in the window counts, so it need not reach the contig end.
-    Based on find_telomeres.py from Markus Hiltunen
-    (https://github.com/markhilt/genome_analysis_tools).
+    in the first and last ``min(window_size, len(seq) // 2)`` bp, the same clamp
+    ``find_motif_tracts()`` and the de novo search use, so no base is read from both ends. A
+    match anywhere in the window counts, so it need not reach the contig end: on a contig no
+    longer than two windows the two windows tile the whole sequence and the count does not
+    distinguish a terminal repeat from an internal one. Based on find_telomeres.py from Markus
+    Hiltunen (https://github.com/markhilt/genome_analysis_tools).
 
     Args:
         seq: Nucleotide sequence.
         monomer: Telomere monomer regex.
         min_copies: Minimum matches needed at an end.
-        window_size: Number of bp scanned at each end.
+        window_size: Number of bp scanned at each end, at most half the sequence.
 
     Returns:
         ``(start_has_telomere, end_has_telomere)``.
     """
+    width = min(window_size, len(seq) // 2)
+    if width == 0:
+        return False, False
     fwd_pattern = monomer.strip()
     rev_pattern = make_regex_revcomp(fwd_pattern)
     combined_regex = re.compile(rf"(?:{fwd_pattern}|{rev_pattern})", re.IGNORECASE)
-    seq_len = len(seq)
-    if seq_len <= window_size * 2:
-        mid = seq_len // 2
-        start_seq, end_seq = str(seq[:mid]), str(seq[mid:])
-    else:
-        start_seq, end_seq = str(seq[:window_size]), str(seq[-window_size:])
-    return len(combined_regex.findall(start_seq)) >= min_copies, len(combined_regex.findall(end_seq)) >= min_copies
+    return len(combined_regex.findall(str(seq[:width]))) >= min_copies, len(combined_regex.findall(str(seq[-width:]))) >= min_copies
 
 
 def report_lines(result: TelomereResult) -> list[tuple[str, str]]:
