@@ -8,11 +8,15 @@ Add an entry under `[Unreleased]` with every pull request; the release workflow 
 
 ### Added
 
-- `assess --telomere_mode {legacy,motif,denovo,auto}`: new telomere searches. The default stays
-  `legacy` (the old count), and the `TELOMERE FWD`, `TELOMERE REV` and `T2T SCAFFOLDS` lines do
-  not change in any mode. The other modes add report lines after them (`TELOMERE CALL`,
-  `TELOMERE UNIT`, `TELOMERE ENDS`, `TELO POLARITY`, `TERMINAL T2T`, and `DENOVO UNIT`,
-  `DENOVO ENDS`, `DENOVO POLARITY`, `STRAND BIASED` when the de novo search runs).
+- `assess --telomere_mode {motif,legacy,denovo,auto}`: new telomere searches, `motif` by
+  default (see "Changed" for what that means for an existing report). The `TELOMERE FWD`,
+  `TELOMERE REV` and `T2T SCAFFOLDS` counts come from the `legacy` search, which runs in every
+  mode, and do not change. The other modes add report lines after them (`TELOMERE MODE`,
+  `TELOMERE CALL`, `TELOMERE UNIT`, `TELOMERE ENDS`, `TELO POLARITY`, `TERMINAL T2T`, and
+  `DENOVO UNIT`, `DENOVO ENDS`, `DENOVO POLARITY`, `STRAND BIASED` when the de novo search runs).
+  - `legacy` is the search of earlier releases: `-n` matches of the `-t` monomer anywhere in the
+    `--telomere_window` bp at each end, both strands pooled. Kept so the three counts stay
+    comparable with older reports.
   - `motif` searches a list of motifs (`TTAGGG`, `TTAGG`, `TTAGGGTCAACA`, `TTAGGGG`, `TTGGGG`,
     `TCAGGG`, `TTA[G]+GGG`; a `-t` value other than the default replaces it) on both strands at
     both ends. A tract must start within 30 bp of the contig end and be at least 36 bp; copies up
@@ -42,18 +46,19 @@ Add an entry under `[Unreleased]` with every pull request; the release workflow 
 
 ### Changed
 
-- `assess --telomere_mode` now defaults to `motif` instead of `legacy`. The `TELOMERE FWD`,
-  `TELOMERE REV` and `T2T SCAFFOLDS` counts are unchanged: the legacy search runs in every mode
-  and those three lines keep their old values. The default report gains the six motif lines
-  (`TELOMERE MODE`, `TELOMERE CALL`, `TELOMERE UNIT`, `TELOMERE ENDS`, `TELO POLARITY`,
-  `TERMINAL T2T`), so a report parser that reads fixed line positions needs updating; one that
-  matches field names does not. `legacy` counts a match anywhere in the end window, so an
-  interstitial repeat counts as a telomere: on synthetic telomere-free contigs its false-positive
-  rate per end is 0.4% at the default 200 bp window and 25% at 2000 bp, while `motif` stays at 0%
-  at every window size. `motif` needs a tract of at least 36 bp, so a terminal array of 3-5
-  copies is counted by `legacy` and not called by `motif`; both numbers are in the report.
-  `--telomere_mode legacy` restores the old output. A non-default `-t/--telomere_monomer` now
-  also replaces the built-in motif list, in addition to setting the legacy monomer.
+- The default `assess` report gains six lines, because `--telomere_mode` defaults to `motif`:
+  `TELOMERE MODE`, `TELOMERE CALL`, `TELOMERE UNIT`, `TELOMERE ENDS`, `TELO POLARITY` and
+  `TERMINAL T2T`, after the three counts. A report parser that reads fixed line positions needs
+  updating; one that matches field names does not. The `TELOMERE FWD`, `TELOMERE REV` and
+  `T2T SCAFFOLDS` values themselves are unchanged, and `--telomere_mode legacy` restores the old
+  report exactly. The default is `motif` because `legacy` counts a match anywhere in the end
+  window, so an interstitial repeat counts as a telomere: on synthetic telomere-free contigs its
+  false-positive rate per end is 0.4% at the default 200 bp window and 25% at 2000 bp, while
+  `motif` stays at 0% at every window size. `motif` needs a tract of at least 36 bp, so a
+  terminal array of 3-5 copies is counted by `legacy` and not called by `motif`; both numbers are
+  in the report.
+- A non-default `-t/--telomere_monomer` now also replaces the built-in motif list of the `motif`
+  and `auto` searches, in addition to setting the monomer the `legacy` counts use.
 - The `legacy` telomere search now clamps its window to `min(--telomere_window, contig // 2)`,
   the same clamp the motif and de novo searches use, instead of splitting a contig no longer
   than two windows in half. The two formulations agree everywhere except the middle base of an
