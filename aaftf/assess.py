@@ -1,7 +1,11 @@
 """Assess quality statistics of a genome assembly.
 
-This simply gives GC%, N50, L50, Min, Max
-contig statistics.
+Reports contig count, total length, min/max/median/mean, N50/L50, N90/L90, GC%, N gaps, soft
+masking and telomere counts. The telomere searches themselves are in ``aaftf.telomere``: the
+``legacy`` count runs in every ``--telomere_mode`` and its three lines are always printed, and
+the ``motif`` (default), ``denovo`` and ``auto`` modes add their call after them. With
+``-r/--report``, those modes also write the per-end tract table beside the report as
+``<report without its extension>.telomeres.tsv``.
 """
 
 import logging

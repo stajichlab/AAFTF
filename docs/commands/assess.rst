@@ -20,7 +20,7 @@ it computes:
 * **BASES MASKED / PERCENT MASKED** -- soft-masked (lowercase) base count; reported only when the
   assembly has soft-masked bases.
 * **Telomere detection** -- for each contig, scans the first and last ``--telomere_window`` bp
-  (default 200) for >= ``-n/--telomere_n_repeat`` (default 2) matches of the
+  (default 200, at most half the contig) for >= ``-n/--telomere_n_repeat`` (default 2) matches of the
   ``-t/--telomere_monomer`` repeat motif (default ``TAAC{3,5}``, the canonical fungal telomere
   repeat) or its reverse complement. Reports counts of **TELOMERE FWD**, **TELOMERE REV**, and
   **T2T SCAFFOLDS** (contigs with a telomere repeat found at *both* ends -- fully
@@ -37,7 +37,10 @@ whichever mode is selected.
 ``legacy``
     The count described above. A match anywhere in the end window counts, so an interstitial
     repeat counts as a telomere, and the forward and reverse patterns are pooled to reach
-    ``-n``. One motif only. Kept so the three counts stay comparable with older reports.
+    ``-n``. One motif only. Each window is ``min(--telomere_window, contig // 2)`` bp, as in the
+    other searches, so no base is read from both ends; on a contig no longer than two windows
+    the two windows tile the whole sequence and the count cannot tell a terminal repeat from an
+    internal one. Kept so the three counts stay comparable with older reports.
 
 ``motif`` (default)
     Searches a built-in list of motifs: ``TTAGGG``, ``TTAGG``, ``TTAGGGTCAACA``, ``TTAGGGG``,
@@ -156,11 +159,12 @@ Cutoffs / defaults
        repeat with 3-5 ``C``\ s per monomer)
    * - ``-n/--telomere_n_repeat``
      - 2
-     - Minimum tandem repeat count required to call a telomere
+     - Minimum monomer matches at a contig end (``legacy``: anywhere in the window, both strands
+       pooled; ``motif``: copies within one tract)
    * - ``--telomere_window``
      - 200 (bp)
-     - Window scanned at each contig end for telomere repeats (``motif``: at least 5000 bp,
-       ``denovo``: at least 2000 bp)
+     - Window scanned at each contig end for telomere repeats, capped at half the contig
+       (``motif``: at least 5000 bp, ``denovo``: at least 2000 bp)
    * - ``--telomere_mode``
      - ``motif``
      - ``motif``, ``legacy``, ``denovo`` or ``auto`` (see "Telomere modes")
