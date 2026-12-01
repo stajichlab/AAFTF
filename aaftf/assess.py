@@ -40,7 +40,6 @@ def run(
     telomere_n_repeat: int = LEGACY_MIN_COPIES,
     telomere_window: int = LEGACY_WINDOW,
     telomere_mode: str = "motif",
-    telomere_tsv: str | None = None,
     **kwargs: Any,
 ) -> None:
     """Print assembly statistics, including telomere counts, and optionally save them.
@@ -56,13 +55,15 @@ def run(
         telomere_mode: ``motif`` (default), ``legacy`` (monomer count in the end window only),
             ``denovo`` or ``auto`` (see ``aaftf.telomere``). The legacy counts are printed in
             every mode; the other three add lines to the report after them.
-        telomere_tsv: File for one row per contig end with a tract (not in ``legacy`` mode).
         **kwargs: Other parsed CLI attributes (``command``, ``func``, ``quiet``, ...); ignored.
+
+    With ``report`` and a mode that records tracts (anything but ``legacy``), one row per contig
+    end with a tract is also written to ``<report without its extension>.telomeres.tsv``, next
+    to the report.
 
     Raises:
         FileNotFoundError: If ``input`` does not exist.
-        ValueError: For an unknown ``telomere_mode``, a bad telomere setting, or
-            ``telomere_tsv`` in ``legacy`` mode.
+        ValueError: For an unknown ``telomere_mode`` or a bad telomere setting.
     """
     if not Path(input).is_file():
         raise FileNotFoundError(f"assembly file not found: {input}")
@@ -76,16 +77,15 @@ def run(
             min_repeats=telomere_n_repeat,
             window=telomere_window,
         )
-    elif telomere_tsv:
-        raise ValueError("telomere_tsv needs telomere_mode motif, denovo or auto: the legacy mode records no tracts")
     if report:
         with open(report, "w") as output_handle:
             genome_asm_stats(input, output_handle, telomere_monomer, telomere_n_repeat, telomere_window, scan)
     else:
         genome_asm_stats(input, None, telomere_monomer, telomere_n_repeat, telomere_window, scan)
-    if scan and telomere_tsv:
-        write_tracts_tsv(scan.result().tracts, telomere_tsv)
-        logger.info("Telomere tracts written to %s", telomere_tsv)
+    if scan and report:
+        tsv = _telomere_tsv_path(report)
+        write_tracts_tsv(scan.result().tracts, tsv)
+        logger.info("Telomere tracts written to %s", tsv)
 
 
 def genome_asm_stats(fasta_file: str, output_handle: TextIO | None, telomere_repeat: str, n_minimum: int, telomere_window: int = 200, telomere_scan: TelomereScan | None = None) -> None:
@@ -158,3 +158,9 @@ def genome_asm_stats(fasta_file: str, output_handle: TextIO | None, telomere_rep
     print(report)
     if output_handle:
         output_handle.write(report)
+
+
+def _telomere_tsv_path(report: str) -> str:
+    """Return ``<report without its extension>.telomeres.tsv``, next to the report."""
+    path = Path(report)
+    return str(path.with_name((path.stem if path.suffix else path.name) + ".telomeres.tsv"))

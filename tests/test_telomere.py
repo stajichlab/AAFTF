@@ -606,15 +606,21 @@ class TestAssessModes:
         assert (rep["TELOMERE CALL"], rep["TELOMERE UNIT"], rep["TERMINAL T2T"]) == ("denovo_few_ends", "none", "0")
         assert (rep["DENOVO UNIT"], rep["DENOVO ENDS"], rep["DENOVO POLARITY"]) == (canonical_unit(UNIT20), "4 of 4", "1.00")
 
-    def test_tsv_written(self, tmp_path):
-        tsv = tmp_path / "telo.tsv"
-        self._report(tmp_path, [scaffold("CCCTAA" * 10, "TTAGGG" * 10)], telomere_mode="motif", telomere_tsv=str(tsv))
+    def test_tsv_written_next_to_the_report(self, tmp_path):
+        """The tract table is derived from --report: report.txt -> report.telomeres.tsv."""
+        self._report(tmp_path, [scaffold("CCCTAA" * 10, "TTAGGG" * 10)], telomere_mode="motif")
+        tsv = tmp_path / "report.telomeres.tsv"
         assert len(tsv.read_text().splitlines()) == 3
 
-    def test_tsv_needs_a_new_mode(self, tmp_path):
-        with pytest.raises(ValueError, match="telomere_tsv"):
-            self._report(tmp_path, [scaffold()], telomere_mode="legacy", telomere_tsv=str(tmp_path / "t.tsv"))
-        assert not (tmp_path / "report.txt").exists()
+    def test_no_tsv_in_legacy_mode(self, tmp_path):
+        """The legacy search records no tracts, so there is nothing to write."""
+        self._report(tmp_path, [scaffold("CCCTAA" * 10, "TTAGGG" * 10)], telomere_mode="legacy")
+        assert not (tmp_path / "report.telomeres.tsv").exists()
+
+    def test_no_tsv_without_a_report(self, tmp_path):
+        """Printing to stdout gives no name to derive the table from."""
+        assess.run(input=_write_fasta(tmp_path / "g.fasta", [scaffold("CCCTAA" * 10, "TTAGGG" * 10)]), telomere_mode="motif")
+        assert list(tmp_path.glob("*.tsv")) == []
 
     def test_unknown_mode(self, tmp_path):
         with pytest.raises(ValueError, match="telomere_mode"):
@@ -625,16 +631,14 @@ class TestAssessParserTelomereOptions:
     def test_defaults(self):
         args = _parse_with_main(["AAFTF", "assess", "-i", "g.fa"])
         assert args.telomere_mode == "motif"
-        assert args.telomere_tsv is None
 
     def test_custom(self):
-        argv = ["AAFTF", "assess", "-i", "g.fa", "--telomere_mode", "auto", "--telomere_tsv", "t.tsv.gz"]
-        args = _parse_with_main(argv)
-        assert (args.telomere_mode, args.telomere_tsv) == ("auto", "t.tsv.gz")
+        args = _parse_with_main(["AAFTF", "assess", "-i", "g.fa", "--telomere_mode", "auto"])
+        assert args.telomere_mode == "auto"
 
     def test_tract_shape_options_are_not_cli_options(self):
-        """The ported tract thresholds stay constants, so the CLI cannot drift from Fungi_BFD."""
-        for flag in ("--telomere_terminal_tolerance", "--telomere_merge_gap", "--telomere_min_length"):
+        """The tract thresholds and the table name stay out of the CLI."""
+        for flag in ("--telomere_terminal_tolerance", "--telomere_merge_gap", "--telomere_min_length", "--telomere_tsv"):
             with pytest.raises(SystemExit):
                 _parse_with_main(["AAFTF", "assess", "-i", "g.fa", flag, "10"])
 
