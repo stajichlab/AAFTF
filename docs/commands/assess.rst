@@ -114,7 +114,8 @@ The added report lines:
   when a motif gave the call), its ends, its
   polarity and the number of strand-biased ends. Printed when the de novo search ran.
 
-``--telomere_tsv FILE`` writes one row per contig end with a tract: ``scaffold``, ``end``
+With ``-r/--report`` and any mode but ``legacy``, one row per contig end with a tract is also
+written to ``<report without its extension>.telomeres.tsv``, next to the report: ``scaffold``, ``end``
 (``5prime`` / ``3prime``), ``strand``, ``monomer``, ``repeat_count``, ``tract_length``, ``start``,
 ``end_coord`` (0-based, end exclusive), ``terminal``, ``distance_to_end`` and ``method``
 (``motif``, ``denovo_periodic`` or ``denovo_kmer_runs``). ``strand`` is ``+`` when the monomer
@@ -163,9 +164,6 @@ Cutoffs / defaults
    * - ``--telomere_mode``
      - ``motif``
      - ``motif``, ``legacy``, ``denovo`` or ``auto`` (see "Telomere modes")
-   * - ``--telomere_tsv``
-     - (none)
-     - Per-end tract table (not in ``legacy`` mode)
 
 Invocation
 ==========
@@ -174,7 +172,7 @@ Invocation
 
     AAFTF assess -i FASTA [-r FILE] [-t TELOMERE_MONOMER] [-n TELOMERE_N_REPEAT]
                  [--telomere_window TELOMERE_WINDOW] [--telomere_mode {legacy,motif,denovo,auto}]
-                 [--telomere_tsv FILE] [-q] [-v]
+                 [-q] [-v]
 
 ``-i/--input`` (alias ``--infile``) is required.
 
@@ -190,6 +188,8 @@ Example
 
     # motif list first, de novo unit otherwise; one row per contig end with a tract
     AAFTF assess -i genomes/STRAINX.final.fasta --telomere_mode auto \
-        --telomere_tsv genomes/STRAINX.telomeres.tsv
+        -r genomes/STRAINX.stats.txt
+
+The tract table is written beside the report as ``genomes/STRAINX.stats.telomeres.tsv``.
 
 Optional next step: :doc:`depth` for a per-contig read coverage report.

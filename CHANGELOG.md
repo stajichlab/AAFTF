@@ -26,7 +26,10 @@ Add an entry under `[Unreleased]` with every pull request; the release workflow 
     `short_unit_polar`, `short_unit_nonpolar` or `short_unit_few_ends`. These five classes do not
     set `TELOMERE UNIT` or `TERMINAL T2T`.
   - `auto` runs both; a motif tract gives the call.
-  - `--telomere_tsv FILE` writes one row per contig end with a tract.
+  - With `-r/--report`, one row per contig end with a tract is also written to
+    `<report without its extension>.telomeres.tsv`, next to the report, as `depth` writes its
+    `.mito_candidates.tsv`. There is no option for it and no table in `legacy` mode, which
+    records no tracts.
   - The code is in the new module `aaftf/telomere.py`, a port of the Fungi_BFD telomere scripts
     (`find_telomeres.py`, `denovo_telomere_repeats.py`, `summarize_telomeres.py` at
     Fungi_BFD commit `e13c0ff`). The call classes and thresholds (`SHORT_UNIT_MAX` 3, `POLARITY_MIN` 0.80,

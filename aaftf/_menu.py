@@ -781,7 +781,13 @@ def assess_menu(subparsers: ap._SubParsersAction) -> ap.ArgumentParser:
 
     required.add_argument("-i", "--input", "--infile", type=str, required=True, help="Input genome assembly FASTA", metavar="FASTA")
 
-    optional.add_argument("-r", "--report", type=str, help="Write the report to this file (default: print to stdout)", metavar="FILE")
+    optional.add_argument(
+        "-r",
+        "--report",
+        type=str,
+        help="Write the report to this file (default: print to stdout). Outside --telomere_mode legacy, one row per contig end with a telomere tract is also written to <report>.telomeres.tsv.",
+        metavar="FILE",
+    )
 
     optional.add_argument("-t", "--telomere_monomer", type=str, help="Telomere monomer pattern to search for. With --telomere_mode motif or auto, a pattern other than the default replaces the built-in motif list.", default=telomere.LEGACY_MONOMER)
 
@@ -802,13 +808,6 @@ def assess_menu(subparsers: ap._SubParsersAction) -> ap.ArgumentParser:
         "legacy: count -t matches anywhere in the end window; weaker, kept for backward comparison. "
         "denovo: find the terminal tandem repeat unit without a motif list. auto: motif, then denovo. "
         "The legacy TELOMERE FWD/REV and T2T SCAFFOLDS counts are printed in every mode; motif, denovo and auto add lines after them.",
-    )
-
-    optional.add_argument(
-        "--telomere_tsv",
-        type=str,
-        help="Write one row per contig end with a telomere tract to this file (gzip when it ends in .gz); needs --telomere_mode motif, denovo or auto.",
-        metavar="FILE",
     )
 
     add_verbosity_args(optional)
