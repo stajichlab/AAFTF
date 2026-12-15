@@ -27,7 +27,8 @@ and every subcommand accepts ``-v/--verbose`` (verbose logging, keep temp files)
 Quick links
 ===========
 
-* :doc:`installation` -- installing via conda/pixi, or running from the Docker/Singularity image
+* :doc:`installation` -- installing from bioconda (conda/mamba) or with pixi, or running from
+  the Docker/Singularity image
 * :doc:`workflow` -- the recommended raw-reads-to-assembly pipeline and what each step produces
 * :doc:`commands/index` -- reference documentation for every subcommand, with algorithm details,
   cutoffs/defaults, and worked examples

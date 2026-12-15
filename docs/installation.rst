@@ -2,43 +2,77 @@
 Installation
 ============
 
-AAFTF can be run three ways: a **conda/pip environment** you assemble yourself, a **pixi**-managed
-environment (the same mechanism used to build the project's own Docker/Singularity images), or
-directly from a pre-built **Docker/Singularity/Apptainer container**. All external bioinformatics
-tools (SPAdes, BBTools, BLAST+, sourmash, bwa, minimap2, pypolca, polypolish, NextPolish2, mosdepth, ...)
-must be reachable on ``$PATH`` -- the three methods below differ only in *how* that PATH gets populated.
+AAFTF can be installed three ways: from **bioconda** with conda/mamba (the simplest -- no checkout
+needed), into a **pixi**-managed environment from a checkout of the repository (the same mechanism
+used to build the project's own Docker/Singularity images), or run directly from a pre-built
+**Docker/Singularity/Apptainer container**. All external bioinformatics tools (SPAdes, BBTools,
+BLAST+, sourmash, bwa, minimap2, pypolca, polypolish, NextPolish2, mosdepth, ...) must be reachable
+on ``$PATH`` -- the three methods below differ only in *how* that PATH gets populated.
 
-Option 1: conda environment
-============================
+Option 1: conda / mamba (bioconda)
+===================================
+
+The `aaftf bioconda package <https://bioconda.github.io/recipes/aaftf/README.html>`_ installs AAFTF
+together with the external tools the ``pipeline_*`` subcommands use with their default settings, plus
+sourmash and the branchwater plugin for ``taxpurge``:
 
 .. code-block:: bash
 
-    # only what the default pipeline needs (same as the pixi "default" environment);
-    # installs AAFTF from PyPI
-    conda env create -f environment.yml
+    conda create -n aaftf -c conda-forge -c bioconda aaftf
+    conda activate aaftf
+    AAFTF --version
+
+``mamba create`` / ``micromamba create`` take the same arguments and solve faster. Tools used only by
+optional steps or non-default options are *not* pulled in by the package; add the ones you need to
+the same environment (see `External tools`_ for what each is used by):
+
+.. code-block:: bash
+
+    conda install -n aaftf -c conda-forge -c bioconda \
+        fastp trimmomatic megahit unicycler novoplasty nextpolish2 yak ncbi-fcs-gx
+
+From a checkout of the repository, the two environment files build the same environments without
+the ``aaftf`` conda package -- ``environment.yml`` installs AAFTF from PyPI, ``environment.dev.yml``
+adds every optional tool and installs AAFTF from the checkout in editable mode, for working on AAFTF
+itself:
+
+.. code-block:: bash
+
+    conda env create -f environment.yml      # what the pipelines need; AAFTF from PyPI
     conda activate aaftf
 
-    # or everything AAFTF can use (same as the pixi "complete" environment), with AAFTF
-    # installed from this checkout in editable mode
-    conda env create -f environment.dev.yml
+    conda env create -f environment.dev.yml  # everything, AAFTF editable from this checkout
     conda activate aaftf-dev
 
 .. warning::
-   AAFTF requires samtools >= 1.13 (the environment files pin >= 1.24). If you assemble your own
-   environment, watch for bioconda packages that bundle an old, conflicting samtools binary of
-   their own (older MaSuRCA builds were a historical example of this) -- AAFTF's own dependency
-   lists (``pyproject.toml``, ``environment.yml``) no longer pull in any such package.
+   AAFTF requires samtools >= 1.13 (the recipe and the environment files pin >= 1.24). If you
+   assemble your own environment, watch for bioconda packages that bundle an old, conflicting
+   samtools binary of their own (older MaSuRCA builds were a historical example of this) -- AAFTF's
+   own dependency lists (``bioconda/meta.yaml``, ``pyproject.toml``, ``environment.yml``) no longer
+   pull in any such package.
 
 Option 2: pixi (recommended for reproducible/locked environments)
 ====================================================================
 
-The repository ships a ``pyproject.toml`` (``[tool.pixi.*]`` tables) / ``pixi.lock`` pinning every dependency (this is what the
-Docker and Singularity images are built from). From a checkout of the repository:
+pixi can install the bioconda package into a workspace of its own, which needs no checkout and
+records every resolved version in that workspace's ``pixi.lock``:
 
 .. code-block:: bash
 
     curl -fsSL https://pixi.sh/install.sh | bash   # install pixi, if needed
-    cd AAFTF
+    pixi init -c conda-forge -c bioconda aaftf
+    cd aaftf
+    pixi add aaftf                                 # plus any optional tools from Option 1
+    pixi shell                                     # or prefix commands with `pixi run`
+    AAFTF --version
+
+A checkout of the repository instead gives the environments *this* project locks: it ships a
+``pyproject.toml`` (``[tool.pixi.*]`` tables) / ``pixi.lock`` pinning every dependency (this is what
+the Docker and Singularity images are built from).
+
+.. code-block:: bash
+
+    cd AAFTF                               # a clone of https://github.com/stajichlab/AAFTF
     pixi install -e complete               # every tool AAFTF can use
     pixi shell -e complete                 # activate the environment
     AAFTF --version
