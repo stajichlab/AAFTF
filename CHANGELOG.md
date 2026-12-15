@@ -68,6 +68,12 @@ Add an entry under `[Unreleased]` with every pull request; the release workflow 
 - `assess` runs about 5% longer and uses about 1 MB more memory with the new default
   (measured on a 38 Mb assembly); `auto` costs more memory, since its de novo background holds
   every contig of at least 8 kb.
+- The installation instructions in `README.md` and the documentation now install AAFTF and its
+  pipeline tools from the bioconda package, with conda (`conda create -n aaftf -c conda-forge
+  -c bioconda aaftf`) or pixi (`pixi init -c conda-forge -c bioconda aaftf` + `pixi add aaftf`),
+  neither of which needs a checkout, and list the optional tools as a separate `conda install` /
+  `pixi add`. The checkout-based routes (`environment.yml` / `environment.dev.yml`, this
+  repository's locked pixi environments, the containers) are unchanged and still documented.
 
 ### Fixed
 
